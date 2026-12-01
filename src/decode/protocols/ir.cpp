@@ -22,6 +22,9 @@ bool IrDecoder::configure(const Rational &fs) {
     bitDecide_ = pointsOfNs(fs, (ZeroUs + OneUs) * Us / 2);
     zeroLow_ = pointsOfNs(fs, ZeroUs * Us * 3 / 4); zeroHigh_ = pointsOfNs(fs, ZeroUs * Us * 5 / 4);
     oneLow_ = pointsOfNs(fs, OneUs * Us * 3 / 4); oneHigh_ = pointsOfNs(fs, OneUs * Us * 5 / 4);
+    half_ = pointsOfNs(fs, Rc5HalfUs * Us);
+    half1Low_ = pointsOfNs(fs, Rc5HalfUs * Us * 3 / 4); half1High_ = pointsOfNs(fs, Rc5HalfUs * Us * 5 / 4);
+    half2Low_ = pointsOfNs(fs, Rc5HalfUs * Us * 3 / 2); half2High_ = pointsOfNs(fs, Rc5HalfUs * Us * 5 / 2);
     return true;
 }
 void IrDecoder::start(ResultSet &result, int initialLevel) {
@@ -47,6 +50,7 @@ void IrDecoder::feed(const Transition *transitions, unsigned count, ResultSet &r
 // A burst starts. In a frame its distance from the burst before it is the bit that burst began.
 void IrDecoder::fall(uint32_t index, ResultSet &result) {
     burstStart_ = index; burstKnown_ = true;
+    if (state_ == State::Rc5 && rc5Edge(index, 0, result)) return;
     switch (state_) {
     case State::Space: { // The leader's space: a data frame or the repeat frame.
         const uint32_t space = index - leaderEnd_;
@@ -92,6 +96,7 @@ void IrDecoder::fall(uint32_t index, ResultSet &result) {
 void IrDecoder::rise(uint32_t index, ResultSet &result) {
     const uint32_t before = lastRise_; // The end of the burst before this one.
     lastRise_ = index;
+    if (state_ == State::Rc5 && rc5Edge(index, 1, result)) return;
     if (!burstKnown_) { stray(0, index); fragmentCut_ = true; return; } // Low since the record began.
     const uint32_t burst = index - burstStart_;
     if (burst >= leaderMin_) {
@@ -113,11 +118,64 @@ void IrDecoder::rise(uint32_t index, ResultSet &result) {
         close(index, 0, result);
         state_ = State::Idle;
         return;
-    default: // Hunt or Idle: a burst outside any frame.
+    default: // Hunt or Idle: an RC-5 frame's first burst after an idle line, else a burst outside any frame.
+        if (burstStart_ - before > half2High_ + 1 && halves(burst)) { rc5Start(burstStart_, index, result); return; }
         if (state_ == State::Hunt) fragmentCut_ = true;
         stray(burstStart_, index);
         return;
     }
+}
+// S1's middle is the burst's fall: S1 = 1. Its rise is the first interval.
+void IrDecoder::rc5Start(uint32_t fall, uint32_t rise, ResultSet &result) {
+    rc5FromHunt_ = state_ == State::Hunt;
+    state_ = State::Rc5;
+    rc5First_ = fall > half_ ? fall - half_ : 0;
+    rc5Last_ = rc5Mid_ = fall;
+    rc5Shift_ = 1; rc5Count_ = 1; rc5Phase_ = 0; rc5Ended_ = false;
+    rc5Edge(rise, 1, result); // One or two half bits: the caller checked halves().
+}
+// An edge of a candidate frame. At an even half bit it is a bit's middle (a fall a 1, a rise a 0); at an
+// odd one a boundary between two equal bits (edges alternate, so its direction is always the right one).
+bool IrDecoder::rc5Edge(uint32_t index, int level, ResultSet &result) {
+    const uint32_t interval = index - rc5Last_;
+    const unsigned n = halves(interval);
+    if (rc5Count_ == Rc5Bits) { // Whole: it ends at its last bit's end, once the line stays idle after it.
+        const bool lastOne = rc5Shift_ & 1u;
+        if (lastOne && !rc5Ended_ && level == 1 && n == 1) { rc5Ended_ = true; rc5Last_ = index; return true; }
+        if ((rc5Ended_ || !lastOne) && interval > half2High_ + 1) { // No 15th bit: the next frame or a stray burst.
+            rc5Emit(lastOne ? rc5Last_ : rc5Mid_ + half_, 0, result);
+            return false;
+        }
+        rc5Fail(); // A 15th bit: no RC-5 frame.
+        return false;
+    }
+    if (!n) { rc5Fail(); return false; }
+    rc5Phase_ = uint8_t(rc5Phase_ + n);
+    rc5Last_ = index;
+    if (rc5Phase_ & 1u) return true; // A boundary: the line goes back to where the bit before it began.
+    rc5Shift_ = uint16_t(rc5Shift_ << 1 | (level ? 0u : 1u));
+    ++rc5Count_;
+    rc5Mid_ = index;
+    return true;
+}
+void IrDecoder::rc5Emit(uint32_t last, uint16_t flags, ResultSet &result) {
+    fragment(rc5First_, result);
+    const unsigned s2 = rc5Shift_ >> 12 & 1u, toggle = rc5Shift_ >> 11 & 1u;
+    const uint8_t address = uint8_t(rc5Shift_ >> 6 & 0x1Fu), command = uint8_t(rc5Shift_ & 0x3Fu);
+    DecodeEvent h;
+    h.kind = IrRc5Frame; h.first = rc5First_; h.last = last;
+    h.field = address | uint32_t(command) << 8 | toggle << 24 | s2 << 25;
+    h.aux = uint32_t(writer_.nextGroup()) << GroupShift;
+    h.format = makeFormat(DecodeEvent::Bytes, 8);
+    h.flags = uint16_t(base() | flags | (s2 ? 0 : Note));
+    const uint8_t bytes[2] = {address, command};
+    writer_.block(result, h, bytes, 2, nullptr, 0);
+    state_ = State::Idle;
+}
+void IrDecoder::rc5Fail() { // Not an RC-5 frame: its bursts are stray ones.
+    if (rc5FromHunt_) fragmentCut_ = true;
+    stray(rc5First_ + half_, rc5Last_);
+    state_ = rc5FromHunt_ ? State::Hunt : State::Idle;
 }
 void IrDecoder::close(uint32_t last, uint16_t flags, ResultSet &result) {
     if (!open_) return;
@@ -153,6 +211,17 @@ void IrDecoder::fragment(uint32_t end, ResultSet &result) {
 }
 void IrDecoder::finish(uint32_t samples, ResultSet &result) {
     if (!configured_) return;
+    if (state_ == State::Rc5) { // Whole and idle after it: complete; else the record cuts the candidate.
+        const bool lastOne = rc5Shift_ & 1u, ended = rc5Ended_ || !lastOne;
+        const uint32_t end = lastOne ? rc5Last_ : rc5Mid_ + half_;
+        // Idle long enough after the 14th bit: whole. Else a 15th bit may still come: Cut.
+        if (rc5Count_ == Rc5Bits && ended && level_ == 1 && samples - rc5Last_ > half2High_ + 1) rc5Emit(end, 0, result);
+        else if (rc5Count_ == Rc5Bits) rc5Emit(ended && level_ == 1 ? end : samples, DecodeEvent::Cut, result);
+        else { fragmentCut_ = true; stray(rc5First_ + half_, samples); state_ = State::Idle; }
+        fragment(samples, result);
+        clampToRecord(result, samples);
+        return;
+    }
     const bool inBurst = level_ == 0;
     const auto leaderOnly = [&](uint32_t first, uint16_t flags) { // A leader whose frame is past the record.
         fragment(first, result);

@@ -33,6 +33,13 @@ struct Line {
     void bytes(std::initializer_list<uint8_t> values) { for (const uint8_t v : values) for (unsigned i = 0; i < 8; ++i) bit((v >> i) & 1); }
     void frame(std::initializer_list<uint8_t> values) { leader(); bytes(values); burst(); }
     void repeat() { leader(9000, 2250); burst(); }
+    // RC-5 (TI SLAA644B, Figure 19): a 1 is 889 us of space then a burst, a 0 a burst then space. `half`
+    // stretches every half bit (us); `bits` MSB first.
+    void rc5(const char *sent, uint32_t half = 889) {
+        for (const char *c = sent; *c; ++c) {
+            if (*c == '1') { space(half); burst(half); } else { burst(half); space(half); }
+        }
+    }
     uint32_t points() const { return uint32_t(levels.size()); }
     std::vector<Transition> transitions() const {
         std::vector<Transition> out;
@@ -380,6 +387,207 @@ void test_table_and_csv_texts() {
     TEST_ASSERT_NOT_NULL(std::strstr(csv.c_str(), "A8 57 6D 92"));
 }
 
+// TI SLAA644B, Figure 20: S1 S2 T, address MSB first, command MSB first.
+const char TiRc5[] = "11010011101110";
+
+void test_rc5_ti_example_frame() {
+    Line line;
+    line.space(20000);
+    const uint32_t first = line.points();
+    line.rc5(TiRc5);
+    const uint32_t end = line.points(); // The 14th bit is a 0: its second half is space.
+    line.space(20000);
+    const auto &e = only(line);
+    TEST_ASSERT_EQUAL_HEX8(IrRc5Frame, e.kind);
+    TEST_ASSERT_EQUAL_HEX8(0x13, IrDecoder::address(e));
+    TEST_ASSERT_EQUAL_HEX8(0x2E, IrDecoder::command(e));
+    TEST_ASSERT_EQUAL_UINT(0, IrDecoder::rc5Toggle(e));
+    TEST_ASSERT_FALSE(IrDecoder::rc5Extended(e));
+    assertBytes(e, {0x13, 0x2E});
+    TEST_ASSERT_EQUAL_UINT32(first, e.first); // S1's start (its first half is idle).
+    TEST_ASSERT_EQUAL_UINT32(end, e.last);
+    TEST_ASSERT_BITS_LOW(Problems, e.flags);
+}
+
+void test_rc5_bits_and_last_bit_one() {
+    Line line; // Toggle 1, address 0x05, command 0x3F: the frame ends in a burst.
+    line.space(20000);
+    line.rc5("11100101111111");
+    const uint32_t end = line.points();
+    line.space(20000);
+    line.frame({0x00, 0xFF, 0x45, 0xBA}); // The next edge, not the record's end, closes the RC-5 frame.
+    line.space(20000);
+    decode(line);
+    TEST_ASSERT_EQUAL_UINT(2, result.count());
+    const auto &e = result.event(0);
+    TEST_ASSERT_EQUAL_HEX8(0x05, IrDecoder::address(e));
+    TEST_ASSERT_EQUAL_HEX8(0x3F, IrDecoder::command(e));
+    TEST_ASSERT_EQUAL_UINT(1, IrDecoder::rc5Toggle(e));
+    TEST_ASSERT_EQUAL_UINT32(end, e.last); // The end of the last burst.
+    TEST_ASSERT_BITS_LOW(Problems, e.flags);
+    Line ext; // S2 = 0: extended RC-5, noted.
+    ext.space(20000);
+    ext.rc5("10000000000000");
+    ext.space(20000);
+    const auto &x = only(ext);
+    TEST_ASSERT_EQUAL_HEX8(IrRc5Frame, x.kind);
+    TEST_ASSERT_TRUE(IrDecoder::rc5Extended(x));
+    TEST_ASSERT_BITS_HIGH(Note, x.flags);
+    TEST_ASSERT_BITS_LOW(ErrorFlags, x.flags);
+}
+
+// Every half bit 20 % long or short still decodes. At 30 % the frame is a fragment, and so is a frame with
+// a single half bit 35 % long: an RC-5 frame is shown only when every interval is in its window.
+void test_rc5_timing_windows() {
+    const struct { uint32_t half; bool frame; } cases[] = {{889, true}, {1067, true}, {711, true}, {1156, false}, {622, false}};
+    for (const auto &c : cases) {
+        Line line;
+        line.space(20000);
+        line.rc5(TiRc5, c.half);
+        line.space(20000);
+        decode(line);
+        TEST_ASSERT_EQUAL_UINT(1, result.count());
+        TEST_ASSERT_EQUAL_HEX8(c.frame ? IrRc5Frame : IrFragment, result.event(0).kind);
+        if (!c.frame) continue;
+        TEST_ASSERT_EQUAL_HEX8(0x2E, IrDecoder::command(result.event(0)));
+        TEST_ASSERT_BITS_LOW(Problems, result.event(0).flags);
+    }
+    for (const uint32_t extra : {222u, 311u}) { // S1's burst 1111 us (+25 %) and 1200 us (+35 %).
+        Line stretched;
+        stretched.space(20000);
+        stretched.rc5(TiRc5);
+        stretched.levels.insert(stretched.levels.begin() + 20000 + 889, extra, uint8_t(0)); // After S1's idle first half.
+        stretched.space(20000);
+        decode(stretched);
+        TEST_ASSERT_EQUAL_UINT(1, result.count());
+        TEST_ASSERT_EQUAL_HEX8(extra == 222 ? IrRc5Frame : IrFragment, result.event(0).kind);
+    }
+}
+
+// A two-half-bit interval: S2's burst runs into the toggle bit's (S2 = 1, T = 0), 1.778 ms of low from
+// 22667 us. Within 1.5..2.5 half bits (1333..2222 us) it is read; outside it the frame is a fragment.
+void test_rc5_two_half_bit_window() {
+    const struct { int change; bool frame; } cases[] = {{+400, true}, {+500, false}, {-400, true}, {-480, false}};
+    for (const auto &c : cases) {
+        Line line;
+        line.space(20000);
+        line.rc5(TiRc5);
+        const auto at = line.levels.begin() + 22667 + 100;
+        if (c.change > 0) line.levels.insert(at, uint32_t(c.change), uint8_t(0));
+        else line.levels.erase(at, at + (-c.change));
+        line.space(20000);
+        decode(line);
+        TEST_ASSERT_EQUAL_UINT(1, result.count());
+        TEST_ASSERT_EQUAL_HEX8(c.frame ? IrRc5Frame : IrFragment, result.event(0).kind);
+        if (c.frame) TEST_ASSERT_EQUAL_HEX8(0x2E, IrDecoder::command(result.event(0)));
+    }
+}
+
+// NEC bits whose leader is not in the record (560 us bursts, 0.63 of a half bit) are never an RC-5 frame.
+void test_leaderless_nec_is_no_rc5_frame() {
+    for (unsigned skip = 0; skip < 32; ++skip)
+        for (const uint32_t word : {0x00000000u, 0xFFFFFFFFu, 0xBA45FF00u, 0x5555AAAAu, 0x936DA857u}) {
+            Line line;
+            line.space(20000);
+            for (unsigned i = skip; i < 32; ++i) line.bit((word >> i) & 1);
+            line.burst();
+            line.space(20000);
+            decode(line);
+            for (unsigned i = 0; i < result.count(); ++i) TEST_ASSERT_NOT_EQUAL(IrRc5Frame, result.event(i).kind);
+        }
+}
+
+void test_rc5_broken_frames_are_fragments() {
+    Line shortFrame; // 13 bits.
+    shortFrame.space(20000);
+    shortFrame.rc5("1101001110111");
+    shortFrame.space(20000);
+    shortFrame.frame({0x00, 0xFF, 0x45, 0xBA});
+    shortFrame.space(20000);
+    decode(shortFrame);
+    TEST_ASSERT_EQUAL_UINT(2, result.count());
+    TEST_ASSERT_EQUAL_HEX8(IrFragment, result.event(0).kind);
+    TEST_ASSERT_BITS_HIGH(DecodeEvent::Cut, result.event(0).flags); // Before the record's first frame.
+    TEST_ASSERT_EQUAL_HEX8(IrNecFrame, result.event(1).kind);
+
+    for (const char *bits : {"110100111011101", "110100111011100", "110100111011111", "110100111011110"}) {
+        Line longFrame; // 15 bits, the last two each way: no RC-5 frame.
+        longFrame.space(20000);
+        longFrame.rc5(bits);
+        longFrame.space(20000);
+        decode(longFrame);
+        TEST_ASSERT_EQUAL_UINT(1, result.count());
+        TEST_ASSERT_EQUAL_HEX8(IrFragment, result.event(0).kind);
+    }
+
+    Line late; // The record ends 1 ms after a whole frame: a 15th bit may still come.
+    late.space(20000);
+    late.rc5(TiRc5);
+    late.space(1000);
+    decode(late);
+    TEST_ASSERT_EQUAL_UINT(1, result.count());
+    TEST_ASSERT_EQUAL_HEX8(IrRc5Frame, result.event(0).kind);
+    TEST_ASSERT_BITS_HIGH(DecodeEvent::Cut, result.event(0).flags);
+    TEST_ASSERT_EQUAL_HEX8(0x2E, IrDecoder::command(result.event(0)));
+
+    Line cut; // The record ends inside the frame.
+    cut.space(20000);
+    cut.rc5("1101001");
+    decode(cut);
+    TEST_ASSERT_EQUAL_UINT(1, result.count());
+    TEST_ASSERT_EQUAL_HEX8(IrFragment, result.event(0).kind);
+    TEST_ASSERT_BITS_HIGH(DecodeEvent::Cut, result.event(0).flags);
+}
+
+// A frame starts after an idle line (more than 2.5 half bits): a burst 1 ms before it is no frame's S1,
+// and the frame after it is not read as starting there.
+void test_rc5_needs_idle_before_it() {
+    Line line;
+    line.space(20000);
+    line.burst(500);
+    line.space(1000 - 889); // With S1's idle first half: 1 ms of idle before S1's burst.
+    line.rc5(TiRc5);
+    line.space(20000);
+    decode(line);
+    for (unsigned i = 0; i < result.count(); ++i) TEST_ASSERT_NOT_EQUAL(IrRc5Frame, result.event(i).kind);
+}
+
+void test_rc5_and_nec_in_one_record() {
+    Line line;
+    line.space(20000);
+    line.frame({0x00, 0xFF, 0x45, 0xBA});
+    line.space(40000);
+    line.rc5(TiRc5);
+    line.space(40000);
+    line.repeat();
+    line.space(40000);
+    line.rc5("11100101111111");
+    line.space(20000);
+    decode(line);
+    TEST_ASSERT_EQUAL_UINT(4, result.count());
+    TEST_ASSERT_EQUAL_HEX8(IrNecFrame, result.event(0).kind);
+    TEST_ASSERT_EQUAL_HEX8(IrRc5Frame, result.event(1).kind);
+    TEST_ASSERT_EQUAL_HEX8(IrNecRepeat, result.event(2).kind);
+    TEST_ASSERT_EQUAL_HEX8(IrRc5Frame, result.event(3).kind);
+    for (unsigned i = 0; i < 4; ++i) TEST_ASSERT_BITS_LOW(Problems, result.event(i).flags);
+    Settings settings;
+    settings.protocol = Protocol::Ir;
+    result.status = DecodeStatus::Done;
+    result.samples = result.processed = line.points();
+    TableText::Line text;
+    TEST_ASSERT_TRUE(TableText::detail(result, 1, settings, 0, text));
+    TEST_ASSERT_NOT_NULL(std::strstr(text, "IR RC-5 frame"));
+    TEST_ASSERT_TRUE(TableText::detail(result, 1, settings, 5, text));
+    TEST_ASSERT_EQUAL_STRING("RC-5 addr 13 cmd 2E  IR CH1", text);
+    TEST_ASSERT_TRUE(TableText::detail(result, 3, settings, 6, text));
+    TEST_ASSERT_EQUAL_STRING("toggle 1  S2 1", text);
+    char label[16];
+    TableText::label(result, 1, label, sizeof label);
+    TEST_ASSERT_EQUAL_STRING("13:2E", label);
+    TableText::row(result, 1, TableText::unit(result), false, text);
+    TEST_ASSERT_NOT_NULL(std::strstr(text, " 13   13 2E"));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_ti_example_frame);
@@ -392,5 +600,13 @@ int main() {
     RUN_TEST(test_record_edges);
     RUN_TEST(test_sample_rate_limits);
     RUN_TEST(test_table_and_csv_texts);
+    RUN_TEST(test_rc5_ti_example_frame);
+    RUN_TEST(test_rc5_bits_and_last_bit_one);
+    RUN_TEST(test_rc5_timing_windows);
+    RUN_TEST(test_rc5_two_half_bit_window);
+    RUN_TEST(test_leaderless_nec_is_no_rc5_frame);
+    RUN_TEST(test_rc5_broken_frames_are_fragments);
+    RUN_TEST(test_rc5_needs_idle_before_it);
+    RUN_TEST(test_rc5_and_nec_in_one_record);
     return UNITY_END();
 }

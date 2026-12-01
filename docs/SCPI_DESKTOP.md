@@ -370,9 +370,10 @@ can restart the decoder's LED count while the strip is still shifting data.
 Use at least 20 MS/s to distinguish valid high pulses at any sampling phase.
 
 The IR remote decoder reports `IR`,
-the CSV protocol name `ir` and the event kinds `ir_nec_frame`, `ir_nec_repeat` and
-`ir_fragment`. The full NEC address is in `id_hex`, its width is in `id_bits`,
-and the four bytes as sent are in `data_hex`.
+the CSV protocol name `ir` and the event kinds `ir_nec_frame`, `ir_nec_repeat`,
+`ir_rc5_frame` and `ir_fragment`. The full NEC address is in `id_hex`, its width is in `id_bits`,
+and the four bytes as sent are in `data_hex`. An RC-5 frame has its address in
+`id_hex` and its address and command in `data_hex`.
 Capture the idle-high output of an IR receiver module at 10 kS/s or more.
 
 MDIO reports `MDIO`, the CSV

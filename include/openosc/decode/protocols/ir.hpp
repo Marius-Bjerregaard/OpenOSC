@@ -4,7 +4,8 @@
 namespace openosc::decoding::protocols {
 // Infrared remote codes on the output of an IR receiver module (its OUT pin: idle high, low while a
 // burst of carrier is received). The carrier itself is not decoded: a raw 38 kHz line never makes a
-// leader and stays one fragment. Formats: NEC (pulse distance), the one so far.
+// leader and stays one fragment. Formats: NEC (pulse distance) and RC-5 (Manchester), told apart by their
+// first burst (a 9 ms leader, or a half bit of 889 us or two after an idle line).
 // NEC, as Vishay "Data Formats for IR Remote Control" (document 80071) and TI SLAA644B (5.1) state it:
 //   leader  a 9 ms burst, then 4.5 ms of space before a data frame (Vishay, TI) or 2.25 ms before the
 //           repeat frame's 560 us burst (TI, Figure 14);
@@ -17,12 +18,22 @@ namespace openosc::decoding::protocols {
 // outside 280..1120 us (half to twice 560 us: receiver modules stretch and shorten bursts). A distance
 // over 2.8125 ms (2.25 ms + 25 %) is no bit: it ends a frame. The frame periods the two documents give
 // (108 and 110 ms) are not checked.
-// Events, each from its leader's first point to the end of its last burst:
+// RC-5, as TI SLAA644B (5.2) states it: 14 bits of 1.778 ms, each two halves of 889 us; a 1 is space then
+// burst, a 0 burst then space (Figure 19): S1 and S2 (1), the toggle bit, 5 address bits and 6 command
+// bits, MSB first (Figure 20). S2 = 0 is the extended format (TI: an inverted sixth address bit), noted.
+// The first edge seen is S1's middle (its first half is idle, at least 2.5 half bits). An interval between
+// edges is one half bit within +-25 % of 889 us or two within +-25 % of 1.778 ms, the decoder's own windows.
+// A frame is reported only when every interval is in them and all 14 bits are read; anything else is a
+// fragment, never a frame with an error: NEC bits (560 us bursts) whose leader is not in the record would
+// otherwise read as RC-5 frames now and then.
+// Events, each from its leader's first point (RC-5: S1's start) to the end of its last burst:
 //   IrNecFrame   field bits 0-7 the address low byte, 8-15 the command, 16-23 the extended address
 //                high byte (when received), aux bits 0-5 the bits
 //                received (32 for a whole frame), bits 24-31 the segment group; payload the whole bytes
 //                received, as sent (address, ~address, command, ~command).
 //   IrNecRepeat  the repeat frame (leader, 2.25 ms, a burst): no payload.
+//   IrRc5Frame   field bits 0-4 the address, 8-13 the command, 24 the toggle bit, 25 S2; payload the address
+//                and the command.
 //   IrFragment   bursts before the record's first leader (Cut), or between frames (Framing).
 // Flags: CheckFailed (the fourth byte is not the third inverted), Note (the second byte is not the first
 // inverted: a 16-bit address, both bytes shown), Framing (a frame ended before its 32nd bit), SyncError,
@@ -30,8 +41,9 @@ namespace openosc::decoding::protocols {
 class IrDecoder final : public ProtocolDecoder {
 public:
     static constexpr uint32_t LeaderBurstUs = 9000, LeaderBurstMinUs = 6750, DataSpaceUs = 4500, RepeatSpaceUs = 2250,
-                              BurstUs = 560, BurstMinUs = 280, BurstMaxUs = 1120, ZeroUs = 1125, OneUs = 2250;
-    static constexpr unsigned Bits = 32;
+                              BurstUs = 560, BurstMinUs = 280, BurstMaxUs = 1120, ZeroUs = 1125, OneUs = 2250,
+                              Rc5HalfUs = 889;
+    static constexpr unsigned Bits = 32, Rc5Bits = 14;
     // False (nothing decoded) when 560 us are fewer than two points at this Fs.
     bool configure(const Rational &samplesPerSecond);
     void start(ResultSet &result, int initialLevel) override;
@@ -42,8 +54,18 @@ public:
     static unsigned address(const DecodeEvent &e) { return (e.field & 0xFFu) | (e.field >> 8 & 0xFF00u); }
     static unsigned command(const DecodeEvent &e) { return e.field >> 8 & 0xFFu; }
     static unsigned bits(const DecodeEvent &e) { return e.aux & 63u; }
+    static unsigned rc5Toggle(const DecodeEvent &e) { return e.field >> 24 & 1u; }
+    static bool rc5Extended(const DecodeEvent &e) { return !(e.field >> 25 & 1u); }
 private:
-    enum class State : uint8_t { Hunt, Idle, Space, Bits, Repeat };
+    enum class State : uint8_t { Hunt, Idle, Space, Bits, Repeat, Rc5 };
+    void rc5Start(uint32_t fall, uint32_t rise, ResultSet &result);
+    bool rc5Edge(uint32_t index, int level, ResultSet &result); // False: the candidate failed, the edge is not its.
+    void rc5Emit(uint32_t last, uint16_t flags, ResultSet &result);
+    void rc5Fail();
+    // Half bits in an interval: 1 or 2, 0 for neither.
+    unsigned halves(uint32_t points) const {
+        return within(points, half1Low_, half1High_) ? 1u : within(points, half2Low_, half2High_) ? 2u : 0u;
+    }
     void fall(uint32_t index, ResultSet &result);
     void rise(uint32_t index, ResultSet &result);
     void close(uint32_t last, uint16_t flags, ResultSet &result); // The open frame, whole or not.
@@ -56,6 +78,11 @@ private:
     uint32_t leaderMin_ = 0, leaderLow_ = 0, leaderHigh_ = 0, spaceDecide_ = 0, dataLow_ = 0, dataHigh_ = 0, repeatLow_ = 0,
              repeatHigh_ = 0, burstLow_ = 0, burstHigh_ = 0, bitDecide_ = 0, zeroLow_ = 0, zeroHigh_ = 0,
              oneLow_ = 0, oneHigh_ = 0;
+    uint32_t half_ = 0, half1Low_ = 0, half1High_ = 0, half2Low_ = 0, half2High_ = 0;
+    uint32_t rc5First_ = 0, rc5Last_ = 0, rc5Mid_ = 0; // S1's start, the last edge, the last bit's middle.
+    uint16_t rc5Shift_ = 0;
+    uint8_t rc5Phase_ = 0, rc5Count_ = 0; // Half bits since S1's middle; bits read.
+    bool rc5FromHunt_ = false, rc5Ended_ = false; // rc5Ended_: the 14th bit's closing rise was seen (a 1).
     uint32_t burstStart_ = 0, leaderStart_ = 0, leaderEnd_ = 0, lastBurst_ = 0, lastRise_ = 0, fragmentFirst_ = 0,
              fragmentLast_ = 0, shift_ = 0;
     uint16_t flags_ = 0;
