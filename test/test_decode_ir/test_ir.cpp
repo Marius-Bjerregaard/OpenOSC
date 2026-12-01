@@ -452,6 +452,14 @@ void test_rc5_timing_windows() {
         TEST_ASSERT_EQUAL_HEX8(0x2E, IrDecoder::command(result.event(0)));
         TEST_ASSERT_BITS_LOW(Problems, result.event(0).flags);
     }
+    Line slow; // 10 kS/s: a half bit is 8 points.
+    slow.unit = 100;
+    slow.space(20000);
+    slow.rc5(TiRc5);
+    slow.space(20000);
+    const auto &s = only(slow);
+    TEST_ASSERT_EQUAL_HEX8(IrRc5Frame, s.kind);
+    TEST_ASSERT_EQUAL_HEX8(0x2E, IrDecoder::command(s));
     for (const uint32_t extra : {222u, 311u}) { // S1's burst 1111 us (+25 %) and 1200 us (+35 %).
         Line stretched;
         stretched.space(20000);
@@ -483,11 +491,14 @@ void test_rc5_two_half_bit_window() {
     }
 }
 
-// NEC bits whose leader is not in the record (560 us bursts, 0.63 of a half bit) are never an RC-5 frame.
+// NEC bits whose leader is not in the record (560 us bursts, 0.63 of a half bit) are never an RC-5 frame,
+// at 1 MS/s or at 10 kS/s (a point of 100 us, where the windows' one point of tolerance is widest).
 void test_leaderless_nec_is_no_rc5_frame() {
+    for (const uint32_t unit : {1u, 100u})
     for (unsigned skip = 0; skip < 32; ++skip)
         for (const uint32_t word : {0x00000000u, 0xFFFFFFFFu, 0xBA45FF00u, 0x5555AAAAu, 0x936DA857u}) {
             Line line;
+            line.unit = unit;
             line.space(20000);
             for (unsigned i = skip; i < 32; ++i) line.bit((word >> i) & 1);
             line.burst();
