@@ -597,6 +597,31 @@ void test_rc5_and_nec_in_one_record() {
     TEST_ASSERT_EQUAL_STRING("13:2E", label);
     TableText::row(result, 1, TableText::unit(result), false, text);
     TEST_ASSERT_NOT_NULL(std::strstr(text, " 13   13 2E"));
+
+    RecordKey key;
+    key.valid = true;
+    DecodeEvent frame = result.event(1);
+    uint8_t bytes[2];
+    std::memcpy(bytes, result.pool(frame.payload), 2);
+    result.reset(key, 0, Protocol::Ir); // The RC-5 frame alone under a valid record key.
+    result.samplesPerSecond = Rational{1000000, 1};
+    result.status = DecodeStatus::Done;
+    result.samples = result.processed = line.points();
+    frame.payload = result.reserve(2);
+    std::memcpy(result.pool(frame.payload), bytes, 2);
+    TEST_ASSERT_TRUE(result.append(frame));
+    exporting::DecodeCsvStream stream;
+    exporting::CsvContext context;
+    context.lines[0].role = "IR";
+    context.lineCount = 1;
+    TEST_ASSERT_TRUE(stream.begin(result, context));
+    std::string csv;
+    uint8_t chunk[64];
+    for (size_t n; (n = stream.read(chunk, sizeof chunk)) != 0;) csv.append(reinterpret_cast<const char *>(chunk), n);
+    TEST_ASSERT_TRUE(stream.done());
+    TEST_ASSERT_NOT_NULL(std::strstr(csv.c_str(), "ir_rc5_frame"));
+    TEST_ASSERT_NOT_NULL(std::strstr(csv.c_str(), ",13,5,")); // The address and its five bits.
+    TEST_ASSERT_NOT_NULL(std::strstr(csv.c_str(), "13 2E"));  // The address and the command.
 }
 
 int main() {
