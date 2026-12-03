@@ -124,6 +124,10 @@ void describe(const ResultSet &set, unsigned index, char *id, unsigned idSize, c
     case Ws2812Pixel: std::snprintf(id, idSize, "%u", Ws2812Decoder::led(e)); break; // The LED number, then green, red, blue.
     case IrNecRepeat: w.add("repeat"); return;
     case IrRc5Frame: std::snprintf(id, idSize, "%02X", IrDecoder::address(e)); break; // Address, command.
+    case IrRc6Frame: // Mode 0: the address, then address and command. Another mode: the mode, then its data.
+        if (IrDecoder::rc6Mode(e)) w.add("M%u ", IrDecoder::rc6Mode(e));
+        else std::snprintf(id, idSize, "%02X", IrDecoder::address(e));
+        break;
     case IrNecFrame:
         if (IrDecoder::bits(e) >= 8) std::snprintf(id, idSize, "%0*X", int(IrDecoder::addressBits(e) / 4), IrDecoder::address(e));
         break;
@@ -168,6 +172,7 @@ const char *kindName(uint8_t kind) {
     case IrNecFrame: return "IR NEC frame";
     case IrNecRepeat: return "IR NEC repeat";
     case IrRc5Frame: return "IR RC-5 frame";
+    case IrRc6Frame: return "IR RC-6 frame";
     case IrFragment: return "IR fragment";
     case MdioFrame: return "MDIO frame";
     case MdioFragment: return "MDIO fragment";
@@ -344,6 +349,11 @@ void protocolLine(const ResultSet &set, unsigned index, const Settings &s, unsig
                 w.add("RC-5 addr %02X cmd %02X  IR CH%u", IrDecoder::address(e), IrDecoder::command(e), set.channel + 1u);
                 return;
             }
+            if (e.kind == IrRc6Frame) {
+                if (IrDecoder::rc6Mode(e)) w.add("RC-6 mode %u, %u bits  IR CH%u", IrDecoder::rc6Mode(e), IrDecoder::rc6Bits(e), set.channel + 1u);
+                else w.add("RC-6 addr %02X cmd %02X  IR CH%u", IrDecoder::address(e), IrDecoder::command(e), set.channel + 1u);
+                return;
+            }
             if (IrDecoder::bits(e) < 24) { w.add("NEC %u of 32 bits  IR CH%u", IrDecoder::bits(e), set.channel + 1u); return; }
             w.add("NEC addr %0*X cmd %02X  IR CH%u", int(IrDecoder::addressBits(e) / 4), IrDecoder::address(e),
                   IrDecoder::command(e), set.channel + 1u);
@@ -407,6 +417,7 @@ void protocolLine(const ResultSet &set, unsigned index, const Settings &s, unsig
                   IrDecoder::rc5Extended(e) ? " (extended)" : "");
             return;
         }
+        if (e.kind == IrRc6Frame) { w.add("toggle %u  mode %u", IrDecoder::rc6Toggle(e), IrDecoder::rc6Mode(e)); return; }
         if (e.kind != IrNecFrame || e.count < 2) return;
         w.add("addr %s", (e.flags & Note) ? "16 bit" : "8 bit + inverse");
         if (e.count == 4) w.add("  cmd %s", (e.flags & CheckFailed) ? "inverse BAD" : "+ inverse ok");
@@ -516,6 +527,7 @@ void TableText::label(const ResultSet &set, unsigned index, char *out, unsigned 
     else if (e.kind == ModbusFrame && payload(e)) std::snprintf(out, capacity, "%s F%02X", id, element(set, e, 0));
     else if (e.kind == IrNecFrame && e.count >= 3) std::snprintf(out, capacity, "%s:%02X", id, element(set, e, 2)); // Address:command.
     else if (e.kind == IrRc5Frame) std::snprintf(out, capacity, "%s:%02X", id, IrDecoder::command(e));
+    else if (e.kind == IrRc6Frame && !IrDecoder::rc6Mode(e)) std::snprintf(out, capacity, "%s:%02X", id, IrDecoder::command(e));
     else if (e.kind == IrNecRepeat) std::snprintf(out, capacity, "RPT");
     else if (e.kind == MdioFrame && MdioDecoder::bits(e) == MdioDecoder::FrameBits)
         std::snprintf(out, capacity, "%s:%c%02X", id, MdioDecoder::direction(e) ? MdioDecoder::direction(e) : '?', MdioDecoder::reg(e));
