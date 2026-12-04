@@ -14,6 +14,7 @@ namespace openosc {
 // icon stops before anything is archived or written. A restored previous theme is written back as
 // theme.json; with neither valid, the defaults are.
 bool ThemeStore::load(bool visualResources, bool repair) {
+    palette_ = 0; // Fork: the file's own colours from here (ThemeStore::recolor).
     if (!repair) repairBeforeSave_ = true;
     // A busy workspace is unreadable now: the theme in force, the file and its names stay.
     if (!JsonWorkspace::idle()) { error_ = TextId::MsgCannotReadThemeJson; repaired_ = restored_ = false; return false; }

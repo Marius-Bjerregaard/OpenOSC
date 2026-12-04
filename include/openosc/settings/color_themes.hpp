@@ -38,25 +38,25 @@ public:
                 if (!std::strcmp(key, Palettes[i - 1].key)) return i;
         return Count; // Unknown.
     }
-    // `out` becomes `base` in palette `index` (1..Count-1). An element whose colour is one of the base's
+    // `theme` in palette `index` (1..Count-1), in place. An element whose colour is one of the theme's
     // palette colours takes that role's new colour; any other colour (set by hand in theme.json) stays.
-    static void apply(unsigned index, const Theme &base, Theme &out) {
-        out = base;
+    static void recolor(unsigned index, Theme &theme) {
         if (!index || index >= Count) return;
+        const uint32_t was[] = {theme.accent, theme.channel1, theme.generator, theme.foreground, theme.muted, theme.channel2};
         const uint32_t *c = Palettes[index - 1].colors;
-        out.background = c[0]; out.foreground = c[1]; out.accent = c[2]; out.grid = c[3];
-        out.channel1 = c[4]; out.channel2 = c[5]; out.panel = c[6]; out.muted = c[7];
-        out.generator = c[8]; out.math = c[9]; out.reference = c[10]; out.cursor = c[11];
-        for (auto &screen : out.elements)
-            for (auto &element : screen) {
-                const uint32_t was = element.color;
-                element.color = was == base.accent ? out.accent
-                              : was == base.channel1 ? out.channel1
-                              : was == base.generator ? out.generator
-                              : was == base.foreground ? out.foreground
-                              : was == base.muted ? out.muted
-                              : was == base.channel2 ? out.channel2 : was;
-            }
+        theme.background = c[0]; theme.foreground = c[1]; theme.accent = c[2]; theme.grid = c[3];
+        theme.channel1 = c[4]; theme.channel2 = c[5]; theme.panel = c[6]; theme.muted = c[7];
+        theme.generator = c[8]; theme.math = c[9]; theme.reference = c[10]; theme.cursor = c[11];
+        const uint32_t now[] = {theme.accent, theme.channel1, theme.generator, theme.foreground, theme.muted, theme.channel2};
+        for (auto &screen : theme.elements)
+            for (auto &element : screen)
+                for (unsigned role = 0; role < sizeof was / sizeof *was; ++role)
+                    if (element.color == was[role]) { element.color = now[role]; break; }
+    }
+    // `out` becomes `base` in palette `index`; index 0 leaves the base's own colours.
+    static void apply(unsigned index, const Theme &base, Theme &out) {
+        if (&out != &base) out = base;
+        recolor(index, out);
     }
 };
 } // namespace openosc

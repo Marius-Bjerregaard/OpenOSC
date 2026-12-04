@@ -110,6 +110,37 @@ void test_color_theme_recolours_roles_and_keeps_the_layout() {
     TEST_ASSERT_EQUAL_HEX32(base.accent, themed.accent);
 }
 
+void test_color_theme_recolours_in_place_as_the_store_does() {
+    // ThemeStore::recolor works on its one theme: the same result as a copy, and the same again when a
+    // rebuild asks for the palette the theme already has.
+    static Theme base, copied, placed;
+    base = Theme{};
+    for (unsigned mode = 0; mode < InstrumentModeCount; ++mode) {
+        base.elements[mode][unsigned(ElementId::Status)] = {6, 2, 160, 16, base.muted, 12, true, {}};
+        base.elements[mode][unsigned(ElementId::Unit)] = {252, 103, 60, 32, base.channel2, 24, true, {}}; // The stock accent too.
+        base.elements[mode][unsigned(ElementId::Parameters)] = {2, 22, 316, 32, base.channel1, 12, true, {}};
+    }
+    for (unsigned palette = 1; palette < ColorThemes::Count; ++palette) {
+        ColorThemes::apply(palette, base, copied);
+        placed = base;
+        ColorThemes::recolor(palette, placed);
+        ColorThemes::apply(palette, placed, placed); // Base and result the same theme.
+        TEST_ASSERT_EQUAL_HEX32(copied.background, placed.background);
+        TEST_ASSERT_EQUAL_HEX32(copied.cursor, placed.cursor);
+        for (unsigned mode = 0; mode < InstrumentModeCount; ++mode)
+            for (unsigned i = 0; i < ElementCount; ++i)
+                TEST_ASSERT_EQUAL_HEX32(copied.elements[mode][i].color, placed.elements[mode][i].color);
+        TEST_ASSERT_EQUAL_HEX32(placed.muted, placed.elements[0][unsigned(ElementId::Status)].color);
+        TEST_ASSERT_EQUAL_HEX32(placed.accent, placed.elements[0][unsigned(ElementId::Unit)].color);
+        TEST_ASSERT_EQUAL_HEX32(placed.channel1, placed.elements[0][unsigned(ElementId::Parameters)].color);
+    }
+    placed = base;
+    ColorThemes::recolor(0, placed); // No palette: nothing changes.
+    ColorThemes::recolor(ColorThemes::Count, placed);
+    TEST_ASSERT_EQUAL_HEX32(base.background, placed.background);
+    TEST_ASSERT_EQUAL_HEX32(base.channel1, placed.elements[0][unsigned(ElementId::Parameters)].color);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_keyboard_reaches_every_printable_ascii_character);
@@ -118,5 +149,6 @@ int main() {
     RUN_TEST(test_keyboard_names_the_next_layer);
     RUN_TEST(test_color_themes_have_unique_keys);
     RUN_TEST(test_color_theme_recolours_roles_and_keeps_the_layout);
+    RUN_TEST(test_color_theme_recolours_in_place_as_the_store_does);
     return UNITY_END();
 }

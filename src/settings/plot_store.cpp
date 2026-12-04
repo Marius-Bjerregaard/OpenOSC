@@ -2,7 +2,7 @@
 #include "openosc/i18n/text.hpp"
 
 namespace openosc {
-bool ThemeStore::savePlot(const plot::Options &options) {
+bool ThemeStore::writePlot(const plot::Options &options) { // Fork: savePlot is in theme_palette.cpp.
     if (!options.valid()) {
         error_ = TextId::MsgInvalidDisplayOptions;
         return false;
