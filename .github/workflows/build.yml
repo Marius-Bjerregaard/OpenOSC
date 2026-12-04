@@ -16,7 +16,7 @@ jobs:
   build:
     if: github.repository == 'bve/OpenOSC' || github.repository_owner == 'Marius-Bjerregaard'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Check out sources
         uses: actions/checkout@v7
@@ -70,9 +70,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Fork releases: push a tag such as v0.23.11-m1 and the packages built above become a GitHub release.
+  # Fork releases: each successful build of marius-features (push or "Run workflow") is published as a
+  # GitHub release, tagged v<VERSION>-m<run number>.
   release:
-    if: github.repository_owner == 'Marius-Bjerregaard' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository_owner == 'Marius-Bjerregaard' && github.ref == 'refs/heads/marius-features'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -88,6 +89,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "OpenOSC $GITHUB_REF_NAME" \
+          version=$(find firmware -name 'OpenOSC-Firmware-ZT703S-v*.OSC' | sed -E 's/.*-v([0-9.]+)\.OSC/\1/' | head -1)
+          tag="v${version}-m${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenOSC $tag" \
             --notes "Fork build: restores Wireless Module power, Wi-Fi and Bluetooth at startup, and adds Wi-Fi setup over Bluetooth (docs/ble-wifi-setup.md)." \
             $(find firmware -type f \( -name '*.ZTK' -o -name '*.OSC' -o -name '*.zip' -o -name '*.bin' -o -name 'SHA256SUMS' \))
