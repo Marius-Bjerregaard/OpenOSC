@@ -1,4 +1,5 @@
 #include "openosc/settings/color_themes.hpp"
+#include "openosc/settings/preferences.hpp"
 #include "openosc/ui/editors/keyboard.hpp"
 #include <cstring>
 #include <unity.h>
@@ -141,6 +142,23 @@ void test_color_theme_recolours_in_place_as_the_store_does() {
     TEST_ASSERT_EQUAL_HEX32(base.channel1, placed.elements[0][unsigned(ElementId::Parameters)].color);
 }
 
+void test_fork_settings_share_one_byte_without_touching_each_other() {
+    Preferences prefs;
+    TEST_ASSERT_FALSE(prefs.wirelessPower());
+    TEST_ASSERT_FALSE(prefs.wirelessUpdate()); // Firmware over Wi-Fi and Bluetooth: off as shipped.
+    TEST_ASSERT_EQUAL_UINT(0, prefs.colorTheme());
+    for (unsigned theme = 0; theme < ColorThemes::Count; ++theme)
+        for (unsigned bits = 0; bits < 4; ++bits) {
+            prefs.wirelessPower(bits & 1); prefs.wirelessUpdate(bits & 2); prefs.colorTheme(theme);
+            TEST_ASSERT_EQUAL(bool(bits & 1), prefs.wirelessPower());
+            TEST_ASSERT_EQUAL(bool(bits & 2), prefs.wirelessUpdate());
+            TEST_ASSERT_EQUAL_UINT(theme, prefs.colorTheme());
+            prefs.wirelessUpdate(!(bits & 2)); // Each alone leaves the others.
+            TEST_ASSERT_EQUAL(bool(bits & 1), prefs.wirelessPower());
+            TEST_ASSERT_EQUAL_UINT(theme, prefs.colorTheme());
+        }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_keyboard_reaches_every_printable_ascii_character);
@@ -150,5 +168,6 @@ int main() {
     RUN_TEST(test_color_themes_have_unique_keys);
     RUN_TEST(test_color_theme_recolours_roles_and_keeps_the_layout);
     RUN_TEST(test_color_theme_recolours_in_place_as_the_store_does);
+    RUN_TEST(test_fork_settings_share_one_byte_without_touching_each_other);
     return UNITY_END();
 }

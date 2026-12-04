@@ -1,7 +1,8 @@
 name: Sync with upstream
 
-# Merges bve/OpenOSC main into marius-features every night and starts a fork build. A scheduled workflow
-# runs only from the repository's default branch: make marius-features the default (Settings > Branches).
+# Merges bve/OpenOSC main into marius-features every night (scripts/fork_sync.sh) and starts a fork build.
+# A scheduled workflow runs only from the repository's default branch: make marius-features the default
+# (Settings > Branches).
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -20,7 +21,7 @@ jobs:
   sync:
     if: github.repository != 'bve/OpenOSC'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out marius-features
         uses: actions/checkout@v7
@@ -31,6 +32,15 @@ jobs:
           # merge because upstream changed its workflow files.
           token: ${{ secrets.SYNC_TOKEN || github.token }}
 
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # For the fonts, should a merge need them made again (scripts/build_fonts.py; Node.js is on the runner).
+      - name: Install the font tools
+        run: python -m pip install fonttools==4.67.0 brotli
+
       - name: Merge upstream
         id: merge
         run: |
@@ -38,23 +48,16 @@ jobs:
           git config user.email "$GITHUB_REPOSITORY_OWNER@users.noreply.github.com"
           git remote add upstream https://github.com/bve/OpenOSC.git
           git fetch --no-tags upstream main
-          if git merge-base --is-ancestor upstream/main HEAD; then
-            echo "state=current" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          before=$(git rev-parse HEAD)
-          if ! git merge --no-edit upstream/main; then
-            git diff --name-only --diff-filter=U > conflicts.txt || true
-            git merge --abort
-            echo "state=conflict" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Upstream's workflow files stay as this branch has them: the repository's own token may not
-          # push changes to workflows, and upstream's run for bve/OpenOSC only.
-          if ! git diff --quiet "$before" HEAD -- .github/workflows; then
-            git checkout "$before" -- .github/workflows
-            git commit --amend --no-edit
-          fi
+          # scripts/fork_sync.sh settles what the fork can make again (locales, translation tables, fonts,
+          # the tests' language lists) and keeps the fork's workflow files.
+          status=0
+          bash scripts/fork_sync.sh upstream/main || status=$?
+          case "$status" in
+            0) ;;
+            3) echo "state=current" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            2) echo "state=conflict" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            *) echo "state=broken" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
           if git push origin HEAD:marius-features; then
             echo "state=merged" >> "$GITHUB_OUTPUT"
           else
@@ -68,7 +71,7 @@ jobs:
         run: gh workflow run fork-build.yml --repo "$GITHUB_REPOSITORY" --ref marius-features
 
       - name: Report a merge that needs a hand
-        if: steps.merge.outputs.state == 'conflict' || steps.merge.outputs.state == 'refused'
+        if: steps.merge.outputs.state == 'conflict' || steps.merge.outputs.state == 'refused' || steps.merge.outputs.state == 'broken'
         env:
           GH_TOKEN: ${{ github.token }}
           STATE: ${{ steps.merge.outputs.state }}
@@ -76,6 +79,8 @@ jobs:
           title="Upstream sync needs a hand"
           if [ "$STATE" = conflict ]; then
             body=$(printf 'Merging bve/OpenOSC main into marius-features stopped on conflicts in:\n\n%s\n\nThe branch is unchanged. Resolve the merge by hand (or ask Claude to), then push.' "$(sed 's/^/- /' conflicts.txt)")
+          elif [ "$STATE" = broken ]; then
+            body='Merging bve/OpenOSC main into marius-features went through, but the translations or fonts could not be put right afterwards (scripts/fork_sync.sh, exit 4 or 5). The branch is unchanged. Run the script by hand to see why.'
           else
             body='The merge was clean, but GitHub refused the push. Add a personal access token with the repo and workflow scopes as the repository secret SYNC_TOKEN, then run this workflow again.'
           fi

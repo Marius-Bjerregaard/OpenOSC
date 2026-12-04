@@ -31,7 +31,7 @@ int uploadArguments(const char *text, char *name, size_t size, uint32_t &offset)
 int16_t Engine::uploadBegin(const Command &c, uint32_t bytes) {
     char name[Backend::UploadNameBytes];
     uint32_t offset = 0;
-    if (!usbSession()) return -203; // The block is skipped: nothing of it reaches a stage.
+    if (!installer()) return -203; // The block is skipped: nothing of it reaches a stage.
     if (c.query) return -108;
     if (const int code = uploadArguments(c.argument, name, sizeof name, offset)) return int16_t(code);
     if (!bytes) return -222;
@@ -43,7 +43,7 @@ int16_t Engine::uploadBegin(const Command &c, uint32_t bytes) {
 bool Engine::uploadCommand(const Command &c) {
     const bool data = Header::matches(c.header, "MMEMory:UPLoad:DATA");
     if (!data && !Header::matches(c.header, "MMEMory:UPLoad:END")) return false;
-    if (!usbSession()) { error(-203, c.query); return true; } // A block was refused by uploadBegin already.
+    if (!installer()) { error(-203, c.query); return true; } // A block was refused by uploadBegin already.
     if (data) {
         if (!c.block) { error(c.query ? -108 : -109, c.query); return true; } // Its data is a block (uploadBegin).
         char name[Backend::UploadNameBytes];

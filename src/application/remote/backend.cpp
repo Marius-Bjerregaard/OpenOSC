@@ -240,6 +240,7 @@ bool InstrumentBackend::leaveForRecovery(const char *install) {
 }
 bool InstrumentBackend::recovery() { return leaveForRecovery(nullptr); }
 bool InstrumentBackend::recoveryInstalls() const { return RecoveryRequest::installSupported(); }
+bool InstrumentBackend::wirelessInstall() const { return application_.prefs_.wirelessUpdate(); }
 int InstrumentBackend::recoveryInstall(const char *name) {
     auto &a = application_;
     if (a.recoveryPending_ || a.shutdown_ != ShutdownAction::None || a.shutdownSequence_.active()) return -221;

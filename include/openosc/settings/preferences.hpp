@@ -71,8 +71,11 @@ struct Preferences {
     uint8_t forkSettings = 0;
     bool wirelessPower() const { return forkSettings & 1u; }
     void wirelessPower(bool on) { forkSettings = uint8_t((forkSettings & ~1u) | (on ? 1u : 0u)); }
-    unsigned colorTheme() const { return forkSettings >> 1; }
-    void colorTheme(unsigned index) { forkSettings = uint8_t((forkSettings & 1u) | (index << 1)); }
+    unsigned colorTheme() const { return forkSettings >> 1 & 15u; }
+    void colorTheme(unsigned index) { forkSettings = uint8_t((forkSettings & ~30u) | ((index & 15u) << 1)); }
+    // Wi-Fi and Bluetooth SCPI sessions may upload and install firmware, as USB sessions may.
+    bool wirelessUpdate() const { return forkSettings & 32u; }
+    void wirelessUpdate(bool on) { forkSettings = uint8_t((forkSettings & ~32u) | (on ? 32u : 0u)); }
     // Startup output (GeneratorStartup): 0 off after power-up, 1 restore the last confirmed state;
     // generatorLastOutput is that state (1 on).
     uint32_t generatorStartup = 0, generatorLastOutput = 0;

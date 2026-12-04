@@ -79,6 +79,10 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
             if (!power["wireless_module"].is<bool>()) return false;
             candidate.wirelessPower(power["wireless_module"].as<bool>());
         }
+        if (power.containsKey("wireless_update")) { // Absent in older files: off.
+            if (!power["wireless_update"].is<bool>()) return false;
+            candidate.wirelessUpdate(power["wireless_update"].as<bool>());
+        }
     }
     if (indicators.containsKey("color_theme")) { // Absent in older files: the theme's own colours.
         if (!indicators["color_theme"].is<const char *>()) return false;
@@ -292,6 +296,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["power"]["battery_gain_permille"] = int(values.batteryGainPermille);
     document["power"]["battery_offset_mv"] = int(values.batteryOffsetMv);
     if (values.wirelessPower()) document["power"]["wireless_module"] = true; // Off: as older files.
+    if (values.wirelessUpdate()) document["power"]["wireless_update"] = true;
     if (values.idle.wake != IdleSettings::Wake::Off) document["power"]["wake"] = IdleSettings::WakeKeys[unsigned(values.idle.wake)];
     document["usb"]["controller"] = usbControllers[values.usbController];
     document["scope"]["timebase_ns"] = values.timebaseNs;

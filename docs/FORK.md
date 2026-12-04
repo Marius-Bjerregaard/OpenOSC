@@ -1,0 +1,73 @@
+# This fork
+
+OpenOSC for a ZOYI ZT703S with the ESP32-C3 Wireless Module, with changes that make the module
+practical with a phone app. Upstream is [bve/OpenOSC](https://github.com/bve/OpenOSC); its README and
+documents still apply. The fork lives on the branch `marius-features`.
+
+The changes are covered by host tests and built by GitHub Actions. They have not all been tried on an
+instrument yet: please report what misbehaves.
+
+## What is different
+
+### Wireless Module
+
+- **State comes back at start-up.** The instrument wakes the module when Power was left on, and the
+  module restores the Wi-Fi mode and Bluetooth state chosen last. Wi-Fi comes first: Bluetooth starts
+  only when no saved network is in range or the join fails, or when Wi-Fi is turned off.
+- **Five saved networks.** The module scans at start-up and joins the strongest saved one.
+- **No sleep by default.** Sleep when idle starts at Never, so an auto-started module stays reachable.
+- **Wi-Fi setup over Bluetooth**, the list of saved networks, the battery level and the firmware
+  version as Bluetooth services; **Bonjour** on the network.
+- **Wireless update** (off as shipped): lets Wi-Fi and Bluetooth SCPI sessions upload and install
+  firmware, which upstream allows over USB only.
+
+The details an app needs are in [ble-wifi-setup.md](ble-wifi-setup.md).
+
+### On the instrument
+
+- **Status bar**: a Wi-Fi or Bluetooth icon while the module's radio is on (in the USB icon's place;
+  USB wins while a host is connected), and one notice with the address or the Bluetooth PIN when the
+  module comes up.
+- **Wireless Module menu**: Connect phone shows a QR code (joins the module's access point, or opens
+  the web admin in Station mode), the Wi-Fi password is typed on an on-screen keyboard (arrows move,
+  MENU adds, F1 layer, F2 delete, F3 connect, F4 back), and Wireless update.
+- **Colour themes**: Settings > Display > Appearance > Colour theme recolours the theme in force in
+  one of eight palettes (Nordlys, Fosfor, Rav, Midnat, Dagslys, Kobber, Neon, Skifer). theme.json keeps
+  its own colours.
+- **Danish** as a language, in the `-en-da.OSC` build: choose Dansk under Settings.
+- **About** shows the fork build; `SYSTem:FORK?` answers `marius,<build>`.
+
+## Installing
+
+Each push to `marius-features` builds a release named `v<version>-m<build>`:
+
+| File | Use |
+| --- | --- |
+| `OpenOSC-Firmware-ZT703S-v…-en-da.OSC` | Firmware with English and Danish: copy to the instrument's disk and install in Recovery |
+| `OpenOSC-Firmware-ZT703S-v….OSC` | Firmware with English only |
+| `OpenOSC-Recovery-ZT703S-v….ZTK` | Recovery, through the factory USB update (F1), when upstream asks for a newer one |
+| `OpenOSC-ESP32-C3-v….zip` | The module: the app image through its web admin (Update), or the full image with esptool |
+
+Update the module too: the start-up behaviour, saved networks, Bonjour and the Bluetooth services are
+in its firmware. An instrument and a module of different builds still talk to each other.
+
+## Keeping up with upstream
+
+`.github/workflows/fork-sync.yml` merges `bve/OpenOSC` `main` into `marius-features` every night and
+starts a build. It needs `marius-features` as the repository's default branch (Settings > Branches).
+After the merge it runs `scripts/fork_locale.py`, which puts Danish back into the language list and
+drops Danish strings upstream removed or changed (they show in English until translated again), and
+regenerates the translation tables and fonts. Other conflicts stop the merge and open an issue.
+
+New upstream strings appear in English in the Danish build. `python3 scripts/fork_locale.py` lists
+them; translate them in `locales/da.json` and run `python3 scripts/i18n.py generate`.
+
+## Building and testing
+
+`.github/workflows/fork-build.yml` runs the translation checks, the host tests and the screen checks,
+then builds the ZT703S firmware, Recovery and the module. Locally, as upstream:
+`pio test -e native`, `pio test -e native_ui`, `python3 scripts/test_ui_screens.py`,
+`python3 scripts/build_firmware.py --boards zt703s --languages da`.
+
+The fork's own tests are `test/test_companion_setup` (start-up rules, saved networks, the Wi-Fi setup
+wire format, the device report) and `test/test_fork_ui` (keyboard, colour themes, settings).

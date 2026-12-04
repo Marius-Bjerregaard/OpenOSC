@@ -32,6 +32,9 @@ public:
     // The session changes hands (InstrumentUsb lends the CDC engine to the wireless link): after reset().
     void transport(Transport transport) { transport_ = transport; }
     bool usbSession() const { return transport_ == Transport::Usb; }
+    // May this session upload and install firmware: a USB session, or any once the owner allowed it at
+    // the instrument (fork: Backend::wirelessInstall).
+    bool installer() const { return usbSession() || backend_.wirelessInstall(); }
     // USBTMC aborts drop one direction only: the command being received, or the pending output
     // (response, waveform block, a waiting *OPC?/reading/waveform). Errors and settings stay.
     void abortInput();

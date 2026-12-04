@@ -1,0 +1,32 @@
+{
+    "fork_colour_theme": {
+        "en": "Color theme",
+        "de": "Farbschema",
+        "zh-CN": "颜色主题",
+        "ru": "Цветовая тема",
+        "es": "Tema de color",
+        "uk": "Колірна тема",
+        "fr": "Thème de couleurs",
+        "da": "Farvetema"
+    },
+    "fork_connect_phone": {
+        "en": "Connect phone",
+        "de": "Telefon verbinden",
+        "zh-CN": "连接手机",
+        "ru": "Подключить телефон",
+        "es": "Conectar teléfono",
+        "uk": "Підключити телефон",
+        "fr": "Connecter le téléphone",
+        "da": "Forbind telefon"
+    },
+    "fork_wireless_update": {
+        "en": "Wireless update",
+        "de": "Funk-Update",
+        "zh-CN": "无线更新",
+        "ru": "Обновление по радио",
+        "es": "Actualización inalámbrica",
+        "uk": "Оновлення по радіо",
+        "fr": "Mise à jour sans fil",
+        "da": "Trådløs opdatering"
+    }
+}

@@ -207,6 +207,9 @@ public:
     virtual int recoveryInstall(const char * /*name*/) { return -241; }
     // The Recovery in flash acts on an install request (SYST:RECovery:INSTall?).
     virtual bool recoveryInstalls() const { return false; }
+    // Fork: the owner lets Wi-Fi and Bluetooth sessions upload and install firmware too (Wireless Module >
+    // Wireless update, off as shipped).
+    virtual bool wirelessInstall() const { return false; }
     // MMEMory:UPLoad (a USB session only): a firmware image written into /openosc/UPDATE in chunks (the
     // session that began it owns it; endSession() cancels it). uploadData: offset 0 starts <name>, any other
     // continues it where it ended; uploadEnd checks and publishes it and gives its size and CRC-32 (zlib's).

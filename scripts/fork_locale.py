@@ -4,10 +4,12 @@
   python3 scripts/fork_locale.py          # repair, then regenerate the tables: scripts/i18n.py generate
   python3 scripts/fork_locale.py --check  # exit 1 when a repair is needed
 
-Upstream owns locales/languages.json, en.json and three tests that spell the language list out. After
-a merge from upstream this script puts Danish back in the list (last, so upstream's menu order stays),
-drops Danish strings upstream removed, and drops those whose placeholders no longer match English, which
-then show in English until somebody translates them again. Idempotent."""
+Upstream owns locales/languages.json, the locale files and three tests that spell the language list
+out. After a merge from upstream this script puts Danish back in the list (last, so upstream's menu
+order stays), puts the fork's own strings (scripts/fork_strings.json) into every locale that lacks them
+(in English where the fork has no translation), drops Danish strings upstream removed, and drops those
+whose placeholders no longer match English, which then show in English until somebody translates them
+again. Idempotent."""
 
 import argparse
 import json
@@ -39,6 +41,21 @@ def register(text):
     lines[last] = lines[last].rstrip().rstrip(",") + ","
     lines.insert(last + 1, f'{indent}{{"code": "{CODE}", "complete": false}}')
     return "\n".join(lines) + "\n"
+
+
+def with_fork_strings(text, code, strings):
+    """A locale file's text with the fork's missing strings first in "strings", in the file's own style."""
+    have = json.loads(text)["strings"]
+    missing = [key for key in strings if key not in have]
+    if not missing:
+        return text, []
+    lines = text.split("\n")
+    opening = next(i for i, line in enumerate(lines) if re.match(r'\s*"strings"\s*:\s*\{\s*$', line))
+    following = lines[opening + 1]
+    indent = following[: len(following) - len(following.lstrip())]
+    added = [f'{indent}{json.dumps(key)}: {json.dumps(strings[key].get(code, strings[key]["en"]), ensure_ascii=False)},'
+             for key in missing]
+    return "\n".join(lines[: opening + 1] + added + lines[opening + 1:]), missing
 
 
 def prune(danish, english):
@@ -81,10 +98,21 @@ def main(argv=None):
     if after != before:
         changes[path] = (after, "Danish registered")
 
+    registered = changes[path][0] if path in changes else before
+    strings = json.loads((ROOT / "scripts" / "fork_strings.json").read_text(encoding="utf-8"))
+    for item in json.loads(registered)["languages"]:
+        path = LOCALES / f"{item['code']}.json"
+        before = path.read_text(encoding="utf-8")
+        after, missing = with_fork_strings(before, item["code"], strings)
+        if missing:
+            changes[path] = (after, f"fork string(s) added: {', '.join(missing)}")
+
     path = LOCALES / f"{CODE}.json"
-    before = path.read_text(encoding="utf-8")
+    before = changes[path][0] if path in changes else path.read_text(encoding="utf-8")
     document = json.loads(before)
-    english = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))["strings"]
+    english_path = LOCALES / "en.json"
+    english = json.loads(changes[english_path][0] if english_path in changes
+                         else english_path.read_text(encoding="utf-8"))["strings"]
     document["strings"], dropped = prune(document["strings"], english)
     if dropped:
         changes[path] = (json.dumps(document, ensure_ascii=False, indent=4) + "\n",

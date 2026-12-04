@@ -41,7 +41,7 @@ class CompanionRows final : public ui::PropertyList {
 public:
     // Password is the on-screen keyboard and Phone the QR page (fork): neither is a list of rows.
     enum class Page { Main, Scan, Password, Phone };
-    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Utc,
+    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Update, Idle, Sync, Utc,
                Network, Address, ApPassword, Pin, Development, MainCount };
     enum PasswordRow { Character, AddCharacter, DeleteCharacter, Connect, PasswordCount };
 
@@ -75,7 +75,7 @@ public:
         case Wifi: case Idle: return PropertyKind::Choice;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
-        case Tcp: case Ble: return PropertyKind::Toggle;
+        case Tcp: case Ble: case Update: return PropertyKind::Toggle;
         case WirelessSwd: case Networks: case Sync: return PropertyKind::Action;
         default: return PropertyKind::Info;
         }
@@ -84,7 +84,7 @@ public:
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::ForkConnectPhone, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
             T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
-            T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionSyncTime,
+            T::CompanionBleSignal, T::ForkWirelessUpdate, T::CompanionSleepIdle, T::CompanionSyncTime,
             T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
         static constexpr T actions[] = {T::CompanionCharacter, T::CompanionAddCharacter, T::CompanionDeleteLast, T::CompanionConnect};
         if (page == Page::Main) {
@@ -156,7 +156,7 @@ public:
         const auto item = mainRow(row);
         if (item == TxPower) return link().status().wifiPower ? companion::WifiPowerCount : 0;
         if (item == Development) return link().status().developmentAvailable ? 2 : 0;
-        return item == Wifi ? std::size(WifiModes) : item == Idle ? std::size(companion::IdleMinutes) : item == Tcp || item == Ble ? 2 : 0;
+        return item == Wifi ? std::size(WifiModes) : item == Idle ? std::size(companion::IdleMinutes) : item == Tcp || item == Ble || item == Update ? 2 : 0;
     }
     unsigned option(unsigned row) const override {
         const auto &status = link().status();
@@ -165,6 +165,7 @@ public:
         if (item == TxPower) return companion::wifiPowerIndex(status.wifiPower);
         if (item == Ble) return bool(status.flags & Flag::Ble);
         if (item == Tcp) return bool(status.flags & Flag::Tcp);
+        if (item == Update) return wirelessUpdate;
         if (item == Development) return status.developmentEnabled;
         if (item == Idle) for (unsigned i = 0; i < options(row); ++i) if (companion::IdleMinutes[i] == status.idle) return i;
         return 0;
@@ -189,6 +190,7 @@ public:
         case TxPower: return link().set(Command::WifiPower, companion::WifiPowerLevels[index].quarters);
         case Tcp: return link().set(Command::Tcp, index);
         case Ble: return link().set(Command::Bluetooth, index);
+        case Update: wirelessUpdate = index; return true; // The instrument's own setting: companionKeys saves it.
         case Development: return showDevelopment_ && link().set(Command::DevelopmentMode, index);
         default: return false;
         }
@@ -199,6 +201,7 @@ public:
     int coarseStep(unsigned) const override { return 10; }
     void clearPassword() { std::memset(password, 0, sizeof password); length = 0; character = 'a'; keyboard.clear(); }
     ui::Keyboard keyboard; // The Wi-Fi password as typed (Page::Password).
+    bool wirelessUpdate = false; // Wi-Fi and Bluetooth sessions may install firmware (Preferences::wirelessUpdate).
     static Link &link() { return companion::link(); }
     uint32_t now = 0;
     Page page = Page::Main;
@@ -266,7 +269,12 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
         showCompanion();
         return;
     }
+    menu.wirelessUpdate = prefs_.wirelessUpdate();
     const auto result = navigator_.keys(keys, menu);
+    if (menu.wirelessUpdate != prefs_.wirelessUpdate()) {
+        prefs_.wirelessUpdate(menu.wirelessUpdate);
+        changed(now);
+    }
     if (result == Outcome::Back) {
         menu.clearPassword();
         if (menu.page == Page::Main) {
@@ -339,6 +347,7 @@ void ApplicationController::showCompanion() {
     auto &link = companion::link();
     const auto &status = link.status();
     const bool on = link.state() == Link::State::On;
+    menu.wirelessUpdate = prefs_.wirelessUpdate();
     if (menu.page == Page::Password) {
         const auto *network = link.network(menu.chosenNetwork);
         view_.passwordKeyboard(menu.keyboard, network ? network->ssid : "");

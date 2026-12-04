@@ -214,13 +214,13 @@ bool Engine::common(const Command &c) {
         else if (!backend_.recovery()) error(-221);
     } else if (match("SYSTem:RECovery:INSTall")) {
         if (c.query) { // Read-only: may this session install, and does the Recovery in flash install on request.
-            reply("%u,%u", unsigned(usbSession()), unsigned(backend_.recoveryInstalls()));
+            reply("%u,%u", unsigned(installer()), unsigned(backend_.recoveryInstalls()));
             return true;
         }
         // "<name>": the image in /openosc/UPDATE that Recovery installs and starts with no key pressed.
         char name[Backend::UploadNameBytes];
         const char *text = c.argument;
-        int code = !usbSession() ? -203 : Header::quoted(text, name, sizeof name);
+        int code = !installer() ? -203 : Header::quoted(text, name, sizeof name);
         if (!code && *text) code = -108;
         if (!code) code = backend_.recoveryInstall(name);
         if (code) error(int16_t(code));
