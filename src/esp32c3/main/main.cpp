@@ -3,7 +3,10 @@
 #include "network_identity.hpp"
 #include "portal.hpp"
 #include "signal_snapshot.hpp"
+#include "openosc/companion/device_info.hpp"
 #include "openosc/companion/protocol.hpp"
+#include "openosc/companion/startup.hpp"
+#include "openosc/companion/wifi_setup.hpp"
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_sleep.h"
@@ -30,15 +33,8 @@ constexpr uart_port_t Uart = UART_NUM_1;
 constexpr uint32_t ReconnectGraceMs = 120000;
 constexpr uint32_t DevelopmentAccessMs = 12000;
 constexpr uint32_t WebSwdQuietMs = 1000;
-// At wake, with Wi-Fi (Station) and Bluetooth both chosen: how long the saved network has to connect
-// before Wi-Fi turns off and Bluetooth starts instead.
-constexpr uint32_t StartupJoinMs = 20000;
 // A join requested over Bluetooth: how long to wait for an address before reporting failure.
 constexpr uint32_t BleJoinWaitMs = 25000;
-// Notifications of the Bluetooth Wi-Fi setup service (docs/ble-wifi-setup.md).
-enum WifiEvent : uint8_t { EventNetwork = 0x81, EventScanDone = 0x82, EventStatus = 0x83, EventError = 0x84 };
-enum WifiError : uint8_t { ErrorBusy = 1, ErrorScanFailed = 2, ErrorJoinFailed = 3, ErrorForgetFailed = 4 };
-enum WifiState : uint8_t { StateOff = 0, StateJoining = 1, StateConnected = 2, StateNotConnected = 3, StateAccessPoint = 4 };
 uint32_t milliseconds() { return esp_timer_get_time() / 1000; }
 [[noreturn]] void sleep() {
     gpio_reset_pin(Transmit);
@@ -196,7 +192,7 @@ public:
                         uart_set_pin(Uart, Transmit, Receive, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK)
                         sleep();
                     linked = initialized = true;
-                    if (fresh) restorePreference(now);
+                    if (fresh) restore(now);
                     sleepTimer.activity(now);
                 }
                 if (frame.command == Command::EnterSwd) {
@@ -213,7 +209,8 @@ public:
                 if (!haveReply_ || reply_.sequence != frame.sequence || reply_.command != frame.command) {
                     reply_ = {frame.sequence, frame.command, 1, {uint8_t(Result::Ok)}};
                     const bool user = frame.command == Command::Status ? (frame.size == 1 && (frame.data[0] & UserActivity))
-                                                                      : frame.command != Command::Exchange;
+                                                                      : frame.command != Command::Exchange &&
+                                                                        frame.command != Command::DeviceInfo;
                     if (frame.command == Command::Sleep && !frame.size && !network_.developmentEnabled()) sleepTimer.request(now);
                     else if (user) sleepTimer.activity(now);
                     if (sleepTimer.pending()) reply_.data[0] = uint8_t(Result::Sleeping);
@@ -245,7 +242,7 @@ public:
                 sleepTimer.activity(now);
             }
             network_.poll(now);
-            pollStartupFallback(now);
+            serviceStartup(now);
             if (serviceWifiSetup(now)) sleepTimer.activity(now);
             const auto ip = network_.ipv4();
             remote_.poll(linked && remote_.enabled() && network_.mode() == Mode::Station &&
@@ -473,6 +470,12 @@ private:
             ok = r.size == 1 && r.data[0] < 2 && bluetooth_.enable(r.data[0], network_.name(), network_.passkey());
             if (ok) network_.saveBlePreference(r.data[0]);
             break;
+        case Command::DeviceInfo: {
+            DeviceInfo info;
+            ok = DeviceInfo::decode(r.data, r.size, info);
+            if (ok) bluetooth_.deviceInfo(info);
+            break;
+        }
         case Command::Tcp: ok = r.size == 1 && r.data[0] < 2 && network_.setTcp(r.data[0]); break;
         case Command::Idle: ok = r.size == 1 && network_.setIdle(r.data[0]); break;
         case Command::WifiPower: ok = r.size == 1 && network_.setWifiPower(r.data[0]); break;
@@ -492,40 +495,49 @@ private:
         }
         if (!ok) reply_.data[0] = uint8_t(Result::Failed);
     }
-    // Restores the Wi-Fi mode and Bluetooth state chosen last. Wi-Fi comes first: with both chosen,
-    // Bluetooth starts only if the saved network does not connect (or Wi-Fi is turned off later).
-    void restorePreference(uint32_t now) {
+    // The instrument woke the module: the Wi-Fi mode and Bluetooth state chosen last come back (Startup).
+    void restore(uint32_t now) {
         const auto saved = network_.preference();
-        startupFallbackAt_ = 0;
-        if (saved.wifi == Mode::Station && *network_.ssid()) {
-            const bool started = network_.mode(Mode::Station, now);
-            if (saved.ble) {
-                if (started) startupFallbackAt_ = now + StartupJoinMs;
-                else enableBluetooth();
-            }
-        } else if (saved.wifi == Mode::AccessPoint) {
-            if (!network_.mode(Mode::AccessPoint, now) && saved.ble) enableBluetooth();
-        } else if (saved.ble) {
+        act(startup_.begin(saved.wifi, saved.ble, network_.hasKnown()), now);
+    }
+    void act(Startup::Action action, uint32_t now) {
+        using Action = Startup::Action;
+        switch (action) {
+        case Action::None: break;
+        case Action::Scan:
+            if (!network_.scan()) act(startup_.scanned(false, false, false, now), now);
+            break;
+        case Action::JoinSaved:
+            if (!network_.mode(Mode::Station, now)) act(startup_.wifiFailed(), now);
+            break;
+        case Action::StartAccessPoint:
+            if (!network_.mode(Mode::AccessPoint, now)) act(startup_.wifiFailed(), now);
+            break;
+        case Action::WifiOffBluetoothOn:
+            network_.mode(Mode::Off, now); // Not saved: the next wake looks for the saved networks again.
             enableBluetooth();
+            break;
+        case Action::BluetoothOn: enableBluetooth(); break;
         }
     }
-    void pollStartupFallback(uint32_t now) {
-        if (!startupFallbackAt_) return;
-        if (network_.mode() != Mode::Station || network_.ipv4()) { startupFallbackAt_ = 0; return; }
-        if (int32_t(now - startupFallbackAt_) < 0) return;
-        startupFallbackAt_ = 0;
-        network_.mode(Mode::Off, now); // Not saved: the next wake tries the saved network again.
-        enableBluetooth();
+    void serviceStartup(uint32_t now) {
+        if (!startup_.pending()) return;
+        if (startup_.scanning()) {
+            if (!network_.scanning())
+                act(startup_.scanned(true, network_.selectKnown(), network_.scanListFull(), now), now);
+            return;
+        }
+        act(startup_.poll(network_.mode() == Mode::Station, network_.ipv4() != 0, now), now);
     }
     // A Wi-Fi mode the user chose (instrument menu, web admin or Bluetooth setup).
     void wifiChosen(Mode mode, uint32_t) {
-        startupFallbackAt_ = 0;
+        startup_.userChose();
         network_.saveWifiPreference(mode);
         if (mode == Mode::Off && network_.preference().ble) enableBluetooth();
     }
     void enableBluetooth() { bluetooth_.enable(true, network_.name(), network_.passkey()); }
 
-    // Wi-Fi setup over Bluetooth. True when a request arrived (user activity).
+    // Wi-Fi setup over Bluetooth (docs/ble-wifi-setup.md). True when a request arrived (user activity).
     bool serviceWifiSetup(uint32_t now) {
         Bluetooth::WifiRequest request;
         const bool received = bluetooth_.takeWifiRequest(request);
@@ -534,8 +546,8 @@ private:
             switch (request.kind) {
             case Kind::Scan:
                 if (wifiScanPending_ || wifiScanSending_ >= 0) break;
-                if (network_.scan()) wifiScanPending_ = true;
-                else sendWifiError(network_.joining() ? ErrorBusy : ErrorScanFailed);
+                if (!startup_.scanning() && network_.scan()) wifiScanPending_ = true;
+                else sendWifiError(startup_.scanning() || network_.joining() ? wifisetup::ErrorBusy : wifisetup::ErrorScanFailed);
                 break;
             case Kind::Join:
                 if (!portal_.updating() && network_.join(request.ssid, request.password, now)) {
@@ -543,35 +555,54 @@ private:
                     wifiJoinPending_ = true;
                     wifiJoinUntil_ = now + BleJoinWaitMs;
                     sendWifiStatus();
-                } else sendWifiError(ErrorJoinFailed);
-                std::memset(request.password, 0, sizeof request.password);
+                } else sendWifiError(wifisetup::ErrorJoinFailed);
                 break;
             case Kind::Status: sendWifiStatus(); break;
-            case Kind::Forget:
-                if (network_.forget(now)) { wifiChosen(Mode::Off, now); wifiJoinPending_ = false; sendWifiStatus(); }
-                else sendWifiError(ErrorForgetFailed);
+            case Kind::Saved: wifiSavedSending_ = 0; break;
+            case Kind::Forget: {
+                const bool wasStation = network_.mode() == Mode::Station;
+                if (network_.forget(request.ssid, now)) {
+                    if (wasStation && network_.mode() != Mode::Station) {
+                        wifiJoinPending_ = false;
+                        // Other saved networks stay for the next wake; with none left, Wi-Fi is off for good.
+                        if (!network_.hasKnown()) wifiChosen(Mode::Off, now);
+                        else startup_.userChose();
+                    }
+                    sendWifiStatus();
+                } else sendWifiError(wifisetup::ErrorForgetFailed);
                 break;
+            }
             case Kind::None: break;
             }
+            std::memset(request.password, 0, sizeof request.password);
         }
         if (wifiScanPending_ && !network_.scanning()) {
             wifiScanPending_ = false;
             wifiScanSending_ = 0;
         }
-        // One notification per loop, retried when the host has no buffer free.
-        if (wifiScanSending_ >= 0) {
+        // One notification a pass, sent again when the host has no buffer free.
+        uint8_t event[wifisetup::EventBytes];
+        if (!bluetooth_.wifiSubscribed()) wifiScanSending_ = wifiSavedSending_ = -1;
+        else if (wifiScanSending_ >= 0) {
             const unsigned count = network_.count();
-            if (!bluetooth_.wifiSubscribed()) wifiScanSending_ = -1;
-            else if (unsigned(wifiScanSending_) < count) {
+            if (unsigned(wifiScanSending_) < count) {
                 const auto *ap = network_.network(wifiScanSending_);
-                uint8_t event[4 + SsidBytes]{EventNetwork, uint8_t(wifiScanSending_), uint8_t(ap->rssi),
-                                             uint8_t(ap->authmode != WIFI_AUTH_OPEN)};
-                const auto bytes = strnlen(reinterpret_cast<const char *>(ap->ssid), SsidBytes);
-                std::memcpy(event + 4, ap->ssid, bytes);
-                if (bluetooth_.notifyWifi(event, 4 + bytes)) ++wifiScanSending_;
+                const size_t size = wifisetup::network(event, uint8_t(wifiScanSending_), ap->rssi, ap->authmode != WIFI_AUTH_OPEN,
+                                                       reinterpret_cast<const char *>(ap->ssid));
+                if (bluetooth_.notifyWifi(event, size)) ++wifiScanSending_;
             } else {
-                const uint8_t event[] = {EventScanDone, uint8_t(count)};
-                if (bluetooth_.notifyWifi(event, sizeof event)) wifiScanSending_ = -1;
+                event[0] = wifisetup::EventScanDone; event[1] = uint8_t(count);
+                if (bluetooth_.notifyWifi(event, 2)) wifiScanSending_ = -1;
+            }
+        } else if (wifiSavedSending_ >= 0) {
+            const auto &known = network_.known();
+            if (unsigned(wifiSavedSending_) < known.count) {
+                const char *name = known.entries[wifiSavedSending_].ssid;
+                const size_t size = wifisetup::saved(event, uint8_t(wifiSavedSending_), !std::strcmp(name, network_.ssid()), name);
+                if (bluetooth_.notifyWifi(event, size)) ++wifiSavedSending_;
+            } else {
+                event[0] = wifisetup::EventSavedDone; event[1] = known.count;
+                if (bluetooth_.notifyWifi(event, 2)) wifiSavedSending_ = -1;
             }
         }
         if (wifiJoinPending_ && (network_.ipv4() || int32_t(now - wifiJoinUntil_) >= 0)) {
@@ -583,21 +614,18 @@ private:
     void sendWifiStatus() {
         const auto mode = network_.mode();
         const uint32_t ip = network_.ipv4();
-        uint8_t state = StateOff;
-        if (mode == Mode::AccessPoint) state = StateAccessPoint;
-        else if (mode == Mode::Station) state = ip ? StateConnected : network_.joining() || wifiJoinPending_ ? StateJoining : StateNotConnected;
-        uint8_t event[7 + SsidBytes]{EventStatus, uint8_t(mode), state,
-                                     uint8_t(ip >> 24), uint8_t(ip >> 16), uint8_t(ip >> 8), uint8_t(ip)};
-        const auto bytes = strnlen(network_.ssid(), SsidBytes);
-        std::memcpy(event + 7, network_.ssid(), bytes);
-        bluetooth_.notifyWifi(event, 7 + bytes);
+        uint8_t event[wifisetup::EventBytes];
+        const size_t size = wifisetup::status(event, mode, wifisetup::state(mode, ip != 0, network_.joining() || wifiJoinPending_),
+                                              ip, network_.ssid());
+        bluetooth_.notifyWifi(event, size);
     }
     void sendWifiError(uint8_t code) {
-        const uint8_t event[] = {EventError, code};
+        const uint8_t event[] = {wifisetup::EventError, code};
         bluetooth_.notifyWifi(event, sizeof event);
     }
-    uint32_t startupFallbackAt_ = 0, wifiJoinUntil_ = 0;
-    int wifiScanSending_ = -1;
+    Startup startup_;
+    uint32_t wifiJoinUntil_ = 0;
+    int wifiScanSending_ = -1, wifiSavedSending_ = -1;
     bool wifiScanPending_ = false, wifiJoinPending_ = false;
 
     Bridge bridge_;

@@ -83,6 +83,8 @@ bool Link::begin() {
     networkCount_ = 0;
     loadingNetworks_ = false;
     wakePending_ = true;
+    infoDue_ = true; // The module starts without it after each wake.
+    infoRefused_ = false;
     ++revision_;
     return true;
 }
@@ -201,6 +203,10 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         return;
     }
     if (frame.data[0] == uint8_t(Result::Sleeping)) { finish(usb, State::Off, TextId::MsgCompanionAsleepAfterInactivity); return; }
+    if (frame.command == Command::DeviceInfo) { // Not known to an older module (Failed): not sent again.
+        if (frame.data[0] != uint8_t(Result::Ok)) infoRefused_ = true;
+        return;
+    }
     if (frame.command == Command::Link) { // Not known to an older module (Failed): the link stays at Baud.
         // Its reply can come at either speed (the retries alternate them): the agreed one from here.
         // Refused, the module stays at the speed it answered at: a lower index next, if any.
@@ -535,6 +541,11 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
     } else if (queuedCommand_) {
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
+    } else if (infoDue_ && !infoRefused_ && state_ == State::On && info_.model && int32_t(now - infoAt_) >= 0) {
+        uint8_t data[DeviceInfo::Head + DeviceInfo::FirmwareBytes];
+        launch(Command::DeviceInfo, data, unsigned(info_.encode(data)), now);
+        infoDue_ = false;
+        infoAt_ = now + InfoSpacingMs;
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
                               (Uart::debugAllowed() ? ReadoutUnprotected : 0) |

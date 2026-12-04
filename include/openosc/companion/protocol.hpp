@@ -16,7 +16,10 @@ inline constexpr unsigned NetworkNameOffset = LegacyApPasswordOffset + LegacyApP
 inline constexpr uint8_t Version = 0xC2;
 enum class Command : uint8_t {
     Hello = 1, Sleep, Status, Mode, Scan, Network, Join, Bluetooth, Tcp, Idle, Clock, Exchange, PrepareSwd, EnterSwd,
-    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream
+    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream,
+    // The instrument's model, firmware and battery for the module's Bluetooth services (device_info.hpp).
+    // A module without it answers Failed, and the instrument stops sending it.
+    DeviceInfo
 };
 // Link: request {LinkVersion, speed index}, reply {result, LinkVersion, speed index}, at the speed the
 // link runs at. A module that does not know it, or the index, answers Failed (the instrument then asks
@@ -52,7 +55,9 @@ static_assert(Networks <= NetworkCountMask);
 inline constexpr unsigned SignalLevelsBytes = 3;
 static_assert(NetworkNameOffset + 2 + PasswordBytes + SignalLevelsBytes + ApNameBytes <= Payload);
 inline constexpr uint8_t IdleMinutes[] = {0, 1, 5, 15, 30};
-inline constexpr uint8_t DefaultIdleMinutes = 15;
+// Never: a module that the instrument wakes at start-up stays reachable until the user sets a time
+// (Settings > Wireless Module > Sleep when idle). Upstream sleeps after 15 minutes.
+inline constexpr uint8_t DefaultIdleMinutes = 0;
 inline bool idleValid(uint8_t value) {
     for (auto minutes : IdleMinutes) if (value == minutes) return true;
     return false;

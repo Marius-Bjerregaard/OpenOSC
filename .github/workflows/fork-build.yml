@@ -1,0 +1,141 @@
+name: Fork build
+
+# This fork's own build: ZT703S and the ESP32-C3 module, English and Danish. Upstream's build.yml stays as
+# it is (it runs for bve/OpenOSC only), so merges from upstream do not touch this file.
+on:
+  push:
+    branches: [marius-features]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPENOSC_FORK_BUILD: m${{ github.run_number }}
+
+jobs:
+  tests:
+    if: github.repository != 'bve/OpenOSC'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO toolchains
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: fork-tests-platformio-6.1.19-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install build tools
+        run: python -m pip install platformio==6.1.19 esptool==4.11.0
+
+      - name: Check translations and font coverage
+        run: |
+          python scripts/i18n.py check
+          python scripts/build_fonts.py --check
+          python -m unittest discover -s scripts/tests
+
+      - name: Run host unit tests
+        run: |
+          pio test -e native
+          pio test -e native_zt706s
+          pio test -e native_ui
+
+      - name: Check the main screens in every language
+        run: python scripts/test_ui_screens.py
+
+  build:
+    if: github.repository != 'bve/OpenOSC'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO toolchains
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: fork-build-platformio-6.1.19-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('platformio.ini', 'src/esp32c3/platformio.ini') }}
+
+      - name: Install build tools
+        run: python -m pip install platformio==6.1.19 esptool==4.11.0
+
+      - name: Build firmware packages
+        id: packages
+        run: |
+          languages=""
+          if [ -f locales/da.json ]; then languages="da"; fi
+          python scripts/build_firmware.py --boards zt703s --languages "$languages"
+          directory="build/releases/v$(cat VERSION)"
+          (cd "$directory/assets" && sha256sum --check ../SHA256SUMS)
+          # The English + Danish image beside the English one, out of the localized archive.
+          (cd "$directory/assets" && for archive in OpenOSC-Localized-Firmware-v*.zip; do unzip -o -q "$archive" '*.OSC' || true; done)
+          ls -l "$directory/assets"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: OpenOSC-firmware
+          path: ${{ steps.packages.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
+
+  # Each build of marius-features that passes its tests becomes a release, tagged v<VERSION>-m<run number>.
+  release:
+    if: github.repository != 'bve/OpenOSC' && github.ref == 'refs/heads/marius-features'
+    needs: [tests, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download firmware packages
+        uses: actions/download-artifact@v7
+        with:
+          name: OpenOSC-firmware
+          path: firmware
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(find firmware -name 'OpenOSC-Recovery-ZT703S-v*.ZTK' | sed -E 's/.*-v([0-9.]+)\.ZTK/\1/' | head -1)
+          tag="v${version}-${OPENOSC_FORK_BUILD}"
+          cat > notes.md <<NOTES
+          Fork build ${OPENOSC_FORK_BUILD} on OpenOSC ${version}, for the ZT703S and the ESP32-C3 Wireless Module.
+
+          - \`OpenOSC-Firmware-ZT703S-v${version}.OSC\`: English.
+          - \`OpenOSC-Firmware-ZT703S-v${version}-en-da.OSC\`: English and Danish (install this one for Danish).
+          - \`OpenOSC-Recovery-ZT703S-v${version}.ZTK\`: Recovery, through the factory USB update (F1).
+          - \`OpenOSC-ESP32-C3-v${version}.zip\`: the module's images.
+
+          What this fork adds: docs/FORK.md.
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenOSC $tag" --notes-file notes.md \
+            $(find firmware -type f \( -name '*.ZTK' -o -name '*.OSC' -o -name 'OpenOSC-ESP32-C3-*.zip' -o -name 'SHA256SUMS' \))

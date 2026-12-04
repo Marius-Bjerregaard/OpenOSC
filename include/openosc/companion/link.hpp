@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/companion/capture_window.hpp"
+#include "openosc/companion/device_info.hpp"
 #include "openosc/companion/link_recovery.hpp"
 #include "openosc/companion/protocol.hpp"
 #include "openosc/companion/retry.hpp"
@@ -42,6 +43,13 @@ public:
     // The notice in the language in force when it is read (a language change applies to it); null: none.
     const char *notice() const;
     bool waitingForCapture() const { return waitingForCapture_; }
+    // The instrument's model, firmware and battery, for the module's Bluetooth services: sent after
+    // each wake and when they change (at most every InfoSpacingMs).
+    void deviceInfo(const DeviceInfo &info) {
+        if (info == info_) return;
+        info_ = info;
+        infoDue_ = true;
+    }
     bool active() const { return state_ == State::On || state_ == State::Starting; }
     bool engaged() const { return state_ != State::Off && state_ != State::Unavailable; }
     bool needsService(uint32_t now) const { return engaged() || clockDue(now); }
@@ -116,6 +124,10 @@ private:
     bool pulsing_ = false, wakePending_ = false, waitingForCapture_ = false;
     bool busBlocked_ = false, transferActive_ = false;
     bool loadingNetworks_ = false, queuedCommand_ = false, reject_ = false, touched_ = false;
+    static constexpr uint32_t InfoSpacingMs = 10000;
+    DeviceInfo info_{};
+    uint32_t infoAt_ = 0;
+    bool infoDue_ = false, infoRefused_ = false; // Refused: a module without Command::DeviceInfo.
 };
 Link &link();
 }

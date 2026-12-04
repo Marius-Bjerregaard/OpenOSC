@@ -1,0 +1,91 @@
+name: Sync with upstream
+
+# Merges bve/OpenOSC main into marius-features every night and starts a fork build. A scheduled workflow
+# runs only from the repository's default branch: make marius-features the default (Settings > Branches).
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+concurrency:
+  group: fork-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository != 'bve/OpenOSC'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out marius-features
+        uses: actions/checkout@v7
+        with:
+          ref: marius-features
+          fetch-depth: 0
+          # Optional: a personal access token with the workflow scope, for the day GitHub refuses the
+          # merge because upstream changed its workflow files.
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          git config user.name "$GITHUB_REPOSITORY_OWNER"
+          git config user.email "$GITHUB_REPOSITORY_OWNER@users.noreply.github.com"
+          git remote add upstream https://github.com/bve/OpenOSC.git
+          git fetch --no-tags upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "state=current" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          before=$(git rev-parse HEAD)
+          if ! git merge --no-edit upstream/main; then
+            git diff --name-only --diff-filter=U > conflicts.txt || true
+            git merge --abort
+            echo "state=conflict" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Upstream's workflow files stay as this branch has them: the repository's own token may not
+          # push changes to workflows, and upstream's run for bve/OpenOSC only.
+          if ! git diff --quiet "$before" HEAD -- .github/workflows; then
+            git checkout "$before" -- .github/workflows
+            git commit --amend --no-edit
+          fi
+          if git push origin HEAD:marius-features; then
+            echo "state=merged" >> "$GITHUB_OUTPUT"
+          else
+            echo "state=refused" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Start a fork build
+        if: steps.merge.outputs.state == 'merged'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run fork-build.yml --repo "$GITHUB_REPOSITORY" --ref marius-features
+
+      - name: Report a merge that needs a hand
+        if: steps.merge.outputs.state == 'conflict' || steps.merge.outputs.state == 'refused'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ steps.merge.outputs.state }}
+        run: |
+          title="Upstream sync needs a hand"
+          if [ "$STATE" = conflict ]; then
+            body=$(printf 'Merging bve/OpenOSC main into marius-features stopped on conflicts in:\n\n%s\n\nThe branch is unchanged. Resolve the merge by hand (or ask Claude to), then push.' "$(sed 's/^/- /' conflicts.txt)")
+          else
+            body='The merge was clean, but GitHub refused the push. Add a personal access token with the repo and workflow scopes as the repository secret SYNC_TOKEN, then run this workflow again.'
+          fi
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+          # Forks have issues off unless they are turned on (Settings > General > Features); the failed
+          # run below is the notice either way.
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number' || true)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body" || true
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" || true
+          fi
+          exit 1

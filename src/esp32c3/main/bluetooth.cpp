@@ -1,6 +1,8 @@
 #include "bluetooth.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "host/ble_hs.h"
@@ -22,7 +24,11 @@ const ble_uuid128_t tx = BLE_UUID128_INIT(0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe
 const ble_uuid128_t wifiService = BLE_UUID128_INIT(0x10,0x00,0x00,0x00,0x65,0x70,0x6f,0x63,0x73,0x6f,0x6c,0x6c,0x69,0x63,0x73,0x6f);
 const ble_uuid128_t wifiControl = BLE_UUID128_INIT(0x11,0x00,0x00,0x00,0x65,0x70,0x6f,0x63,0x73,0x6f,0x6c,0x6c,0x69,0x63,0x73,0x6f);
 const ble_uuid128_t wifiEvents = BLE_UUID128_INIT(0x12,0x00,0x00,0x00,0x65,0x70,0x6f,0x63,0x73,0x6f,0x6c,0x6c,0x69,0x63,0x73,0x6f);
-enum WifiOpcode : uint8_t { OpScan = 1, OpJoin = 2, OpStatus = 3, OpForget = 4 };
+// The standard Device Information and Battery services.
+const ble_uuid16_t informationService = BLE_UUID16_INIT(0x180A), batteryService = BLE_UUID16_INIT(0x180F);
+const ble_uuid16_t manufacturerName = BLE_UUID16_INIT(0x2A29), modelNumber = BLE_UUID16_INIT(0x2A24);
+const ble_uuid16_t firmwareRevision = BLE_UUID16_INIT(0x2A26), softwareRevision = BLE_UUID16_INIT(0x2A28);
+const ble_uuid16_t batteryLevel = BLE_UUID16_INIT(0x2A19);
 uint32_t nowMs() { return esp_timer_get_time() / 1000; }
 const char *const Tag = "bluetooth";
 }
@@ -61,7 +67,27 @@ bool Bluetooth::enable(bool on, const char *name, uint32_t pin) {
         wifiCharacteristics[1].arg = this;
         wifiCharacteristics[1].val_handle = &wifiNotify_;
         wifiCharacteristics[1].flags = BLE_GATT_CHR_F_NOTIFY;
-        static ble_gatt_svc_def services[3]{};
+        static ble_gatt_chr_def information[5]{};
+        const ble_uuid16_t *texts[] = {&manufacturerName, &modelNumber, &firmwareRevision, &softwareRevision};
+        for (unsigned i = 0; i < 4; ++i) {
+            information[i].uuid = &texts[i]->u;
+            information[i].access_cb = infoAccess;
+            information[i].arg = this;
+            information[i].flags = BLE_GATT_CHR_F_READ;
+        }
+        static ble_gatt_chr_def battery[2]{};
+        battery[0].uuid = &batteryLevel.u;
+        battery[0].access_cb = infoAccess;
+        battery[0].arg = this;
+        battery[0].val_handle = &batteryLevel_;
+        battery[0].flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY;
+        static ble_gatt_svc_def services[5]{};
+        services[2].type = BLE_GATT_SVC_TYPE_PRIMARY;
+        services[2].uuid = &informationService.u;
+        services[2].characteristics = information;
+        services[3].type = BLE_GATT_SVC_TYPE_PRIMARY;
+        services[3].uuid = &batteryService.u;
+        services[3].characteristics = battery;
         services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
         services[0].uuid = &service.u;
         services[0].characteristics = characteristics;
@@ -216,40 +242,57 @@ int Bluetooth::wifiAccess(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctxt,
     auto &self = *static_cast<Bluetooth *>(context);
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR || handle != self.handle_ || !self.enabled_)
         return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
-    uint8_t bytes[2 + SsidBytes + PasswordBytes]{};
+    uint8_t bytes[wifisetup::ControlBytes + 1]{}; // One more: a write that is too long is seen as such.
     uint16_t count = 0;
-    if (ble_hs_mbuf_to_flat(ctxt->om, bytes, sizeof bytes, &count) || !count) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (ble_hs_mbuf_to_flat(ctxt->om, bytes, sizeof bytes, &count)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     WifiRequest request;
-    switch (bytes[0]) {
-    case OpScan: request.kind = WifiRequest::Kind::Scan; break;
-    case OpStatus: request.kind = WifiRequest::Kind::Status; break;
-    case OpForget: request.kind = WifiRequest::Kind::Forget; break;
-    case OpJoin: {
-        // [2][SSID length][SSID][password]: the password runs to the end (empty: an open network).
-        const unsigned ssid = count >= 2 ? bytes[1] : 0;
-        const unsigned password = count >= 2 + ssid ? count - 2 - ssid : PasswordBytes + 1;
-        if (!ssid || ssid > SsidBytes || password > PasswordBytes || (password && password < 8))
-            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-        std::memcpy(request.ssid, bytes + 2, ssid);
-        std::memcpy(request.password, bytes + 2 + ssid, password);
-        if (std::strlen(request.ssid) != ssid || std::strlen(request.password) != password)
-            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-        request.kind = WifiRequest::Kind::Join;
-        break;
-    }
-    default: return BLE_ATT_ERR_REQ_NOT_SUPPORTED;
-    }
-    portENTER_CRITICAL(&self.wifiLock_);
+    const auto parsed = wifisetup::parse(bytes, count, request);
+    std::memset(bytes, 0, sizeof bytes);
+    if (parsed == wifisetup::Parsed::Unsupported) return BLE_ATT_ERR_REQ_NOT_SUPPORTED;
+    if (parsed != wifisetup::Parsed::Ok) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    portENTER_CRITICAL(&self.lock_);
     self.wifiRequest_ = request; // A newer request replaces one not yet taken.
-    portEXIT_CRITICAL(&self.wifiLock_);
+    portEXIT_CRITICAL(&self.lock_);
     return 0;
 }
 bool Bluetooth::takeWifiRequest(WifiRequest &request) {
-    portENTER_CRITICAL(&wifiLock_);
+    portENTER_CRITICAL(&lock_);
     request = wifiRequest_;
     wifiRequest_ = {}; // Also clears the password.
-    portEXIT_CRITICAL(&wifiLock_);
+    portEXIT_CRITICAL(&lock_);
     return request.kind != WifiRequest::Kind::None;
+}
+int Bluetooth::infoAccess(uint16_t, uint16_t, ble_gatt_access_ctxt *ctxt, void *context) {
+    auto &self = *static_cast<Bluetooth *>(context);
+    if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
+    portENTER_CRITICAL(&self.lock_);
+    const DeviceInfo info = self.info_;
+    portEXIT_CRITICAL(&self.lock_);
+    char text[48]{};
+    switch (ble_uuid_u16(ctxt->chr->uuid)) {
+    case 0x2A29: std::snprintf(text, sizeof text, "OpenOSC"); break;
+    case 0x2A24:
+        if (info.model) std::snprintf(text, sizeof text, "ZT%uS", unsigned(info.model));
+        else std::snprintf(text, sizeof text, "OpenOSC");
+        break;
+    case 0x2A26: std::snprintf(text, sizeof text, "%s", info.firmware); break;
+    case 0x2A28: std::snprintf(text, sizeof text, "%s", esp_app_get_description()->version); break;
+    case 0x2A19: {
+        if (info.battery > 100) return BLE_ATT_ERR_UNLIKELY; // Not told yet.
+        const uint8_t level = info.battery;
+        return os_mbuf_append(ctxt->om, &level, 1) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
+    }
+    default: return BLE_ATT_ERR_UNLIKELY;
+    }
+    return os_mbuf_append(ctxt->om, text, std::strlen(text)) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
+}
+void Bluetooth::deviceInfo(const DeviceInfo &info) {
+    portENTER_CRITICAL(&lock_);
+    const bool level = info.battery != info_.battery;
+    info_ = info;
+    portEXIT_CRITICAL(&lock_);
+    // Subscribed centrals get the new level; the host reads it back through infoAccess.
+    if (level && initialized_ && enabled_ && connected() && info.battery <= 100) ble_gatts_chr_updated(batteryLevel_);
 }
 bool Bluetooth::notifyWifi(const uint8_t *bytes, size_t count) {
     const auto handle = handle_.load();

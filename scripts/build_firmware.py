@@ -140,21 +140,25 @@ def zip_file(archive, name, data):
     archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
 
 
-def build_stm32(version, staged):
+def build_stm32(version, staged, boards=None, languages=None):
     # Reuse objects between languages while keeping release builds out of the normal .pio/build.
     with TemporaryDirectory(prefix="stm32-release-", dir=ROOT / "build") as directory, \
          ZipFile(staged / f"OpenOSC-Localized-Firmware-v{version}.zip", "w") as translations:
         build = Path(directory)
+        # A fork build may take fewer boards and languages (--boards, --languages); English is always built.
+        builds = [entry for entry in STM32_BUILDS if boards is None or entry[0] in boards]
         for locale in i18n.load():
             english_only = locale.code == "en"
-            environments = [env for _, recovery, firmware in STM32_BUILDS
+            if languages is not None and not english_only and locale.code not in languages:
+                continue
+            environments = [env for _, recovery, firmware in builds
                             for env in ((recovery, firmware) if english_only else (firmware,))]
             command = ["pio", "run"] + [arg for env in environments for arg in ("-e", env)]
             environment = {**os.environ, "PLATFORMIO_BUILD_DIR": directory, "OPENOSC_RELEASE_LANGUAGE": locale.code}
             print(f"Building {locale.code if english_only else 'en+' + locale.code}", flush=True)
             subprocess.run(command, cwd=ROOT, env=environment, check=True)
 
-            for board_id, recovery_env, firmware_env in STM32_BUILDS:
+            for board_id, recovery_env, firmware_env in builds:
                 board = board_config.load(board_id)
                 firmware = build / firmware_env / package_image.image_name(board)
                 data = firmware.read_bytes()
@@ -178,13 +182,13 @@ def esp_members(version, esp_images):
     )
 
 
-def stage_release(version, esp_images, release):
+def stage_release(version, esp_images, release, boards=None, languages=None):
     output = release / "assets"
     output.mkdir(parents=True, exist_ok=True)
     members = esp_members(version, esp_images)
     with TemporaryDirectory(prefix=".staging-", dir=release) as directory:
         staged = Path(directory)
-        build_stm32(version, staged)
+        build_stm32(version, staged, boards, languages)
         with ZipFile(staged / f"OpenOSC-ESP32-C3-v{version}.zip", "w") as archive:
             for source, name in members:
                 zip_file(archive, name, source.read_bytes())
@@ -213,6 +217,8 @@ def main():
     parser.add_argument("--panel", action="store_true", help="Include the OpenOSC Panel bundle in the ESP32-C3 companion")
     parser.add_argument("--panel-tag", help="Fetch a specific OpenOSC Panel release tag instead of latest")
     parser.add_argument("--release-dir", type=Path, help="Stage release assets here instead of build/releases/vX.Y.Z")
+    parser.add_argument("--boards", help="Comma-separated boards to build (zt703s, zt706s); default: all")
+    parser.add_argument("--languages", help="Comma-separated languages to build beside English (de, da, ...); default: all")
     options = parser.parse_args()
     version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
@@ -222,6 +228,17 @@ def main():
             parser.error("--panel-tag requires --panel")
         if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", options.panel_tag):
             parser.error("--panel-tag must be a release tag such as v0.31.0")
+    boards = languages = None
+    if options.boards is not None:
+        boards = {name.strip() for name in options.boards.split(",") if name.strip()}
+        unknown = boards - {entry[0] for entry in STM32_BUILDS}
+        if unknown or not boards:
+            parser.error(f"--boards takes {', '.join(entry[0] for entry in STM32_BUILDS)}")
+    if options.languages is not None:
+        languages = {name.strip() for name in options.languages.split(",") if name.strip()}
+        unknown = languages - {locale.code for locale in i18n.load()}
+        if unknown:
+            parser.error(f"--languages: unknown {', '.join(sorted(unknown))}")
     esp_only = options.esp32_only
     app_environment = PANEL_APP if options.panel else APP
     output = OUTPUT / "panel" if options.panel else OUTPUT
@@ -241,7 +258,7 @@ def main():
     esp_images = package(ESP_BUILD, output, version, app_environment, panel=panel)
     if not esp_only:
         release = options.release_dir or ROOT / "build/releases" / f"v{version}"
-        stage_release(version, esp_images, release.resolve())
+        stage_release(version, esp_images, release.resolve(), boards, languages)
 
 
 if __name__ == "__main__":

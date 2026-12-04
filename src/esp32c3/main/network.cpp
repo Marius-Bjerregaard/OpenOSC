@@ -77,6 +77,11 @@ bool Network::initialize() {
     passkey_ = esp_random() % 1000000;
     bootloader_random_disable();
     if (!savedStation(nvs_, ssid_, password_)) *ssid_ = *password_ = '\0';
+    size_t knownBytes = sizeof known_;
+    if (nvs_get_blob(nvs_, KnownKey, &known_, &knownBytes) != ESP_OK || knownBytes != sizeof known_ || !known_.valid())
+        known_ = {};
+    // A network saved before the list existed joins it.
+    if (*ssid_ && known_.find(ssid_) < 0 && known_.remember(ssid_, password_)) saveKnown();
     developmentEnabled_.store(savedDevelopment(nvs_));
     loadApPassword(nvs_, apPassword_);
     wifiPower_ = savedWifiPower(nvs_);
@@ -141,7 +146,7 @@ bool Network::mode(Mode value, uint32_t now) {
     if (access) accessPointSettings(config, name_, apPassword_);
     else stationSettings(config, ssid_, password_);
     const auto radioMode = access ? WIFI_MODE_AP : WIFI_MODE_STA;
-    localName_.start();
+    localName_.start(name_, tcp_ ? ScpiPort : 0);
     if (esp_wifi_set_mode(radioMode) != ESP_OK ||
         esp_wifi_set_config(access ? WIFI_IF_AP : WIFI_IF_STA, &config) != ESP_OK ||
         !start(radioMode) ||
@@ -163,18 +168,51 @@ bool Network::join(const char *ssid, const char *password, uint32_t now) {
     if (!size || size > SsidBytes || secret > PasswordBytes || (secret && secret < 8)) return false;
     std::memcpy(ssid_, ssid, size + 1);
     std::memcpy(password_, password, secret + 1);
-    return mode(Mode::Station, now) &&
-           nvs_set_str(nvs_, "ssid", ssid_) == ESP_OK &&
-           nvs_set_str(nvs_, "password", password_) == ESP_OK &&
+    if (!mode(Mode::Station, now)) return false;
+    known_.remember(ssid_, password_);
+    const bool station = saveStation();
+    return saveKnown() && station;
+}
+bool Network::saveStation() {
+    if (!*ssid_) {
+        const auto name = nvs_erase_key(nvs_, "ssid"), secret = nvs_erase_key(nvs_, "password");
+        return (name == ESP_OK || name == ESP_ERR_NVS_NOT_FOUND) &&
+               (secret == ESP_OK || secret == ESP_ERR_NVS_NOT_FOUND) && nvs_commit(nvs_) == ESP_OK;
+    }
+    return nvs_set_str(nvs_, "ssid", ssid_) == ESP_OK && nvs_set_str(nvs_, "password", password_) == ESP_OK &&
            nvs_commit(nvs_) == ESP_OK;
 }
+bool Network::saveKnown() {
+    return nvs_set_blob(nvs_, KnownKey, &known_, sizeof known_) == ESP_OK && nvs_commit(nvs_) == ESP_OK;
+}
+bool Network::selectKnown() {
+    const int at = known_.strongest(count_,
+        [this](unsigned i) { return reinterpret_cast<const char *>(networks_[i].ssid); },
+        [this](unsigned i) { return int(networks_[i].rssi); });
+    if (at < 0) return false;
+    const KnownNetworks::Entry entry = known_.entries[at];
+    if (std::strcmp(entry.ssid, ssid_) || std::strcmp(entry.password, password_)) {
+        std::strcpy(ssid_, entry.ssid);
+        std::strcpy(password_, entry.password);
+        saveStation(); // Recovery and a web update resume on the network in use.
+    }
+    return true;
+}
 
-bool Network::forget(uint32_t now) {
+bool Network::forget(const char *ssid, uint32_t now) {
+    const bool current = !ssid || !*ssid || !std::strcmp(ssid, ssid_);
+    char name[SsidBytes + 1]{};
+    std::strncpy(name, current ? ssid_ : ssid, SsidBytes);
+    if (!*name) return true; // Nothing in use.
+    const bool known = known_.forget(name);
+    if (!current) return known && saveKnown();
     if (mode_ == Mode::Station && !mode(Mode::Off, now)) return false;
-    *ssid_ = *password_ = '\0';
-    const auto ssid = nvs_erase_key(nvs_, "ssid"), password = nvs_erase_key(nvs_, "password");
-    return (ssid == ESP_OK || ssid == ESP_ERR_NVS_NOT_FOUND) &&
-           (password == ESP_OK || password == ESP_ERR_NVS_NOT_FOUND) && nvs_commit(nvs_) == ESP_OK;
+    if (known_.count) {
+        std::strcpy(ssid_, known_.entries[0].ssid);
+        std::strcpy(password_, known_.entries[0].password);
+    } else *ssid_ = *password_ = '\0';
+    const bool station = saveStation();
+    return saveKnown() && station;
 }
 
 bool Network::scan() {
@@ -247,6 +285,7 @@ bool Network::setTcp(bool value) {
     if (value == tcp_) return true;
     if (nvs_set_u8(nvs_, "tcp", value) != ESP_OK || nvs_commit(nvs_) != ESP_OK) return false;
     tcp_ = value;
+    localName_.scpi(tcp_ ? ScpiPort : 0);
     if (!tcp_) {
         webScpi_.stop();
         closeTcp();

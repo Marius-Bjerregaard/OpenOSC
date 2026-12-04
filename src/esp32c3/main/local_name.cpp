@@ -18,7 +18,7 @@ bool LocalName::matchesHttpOrigin(const char *origin, uint32_t ipv4) {
     return !strcasecmp(origin, expected);
 }
 
-void LocalName::start() {
+void LocalName::start(const char *instance, uint16_t scpiPort) {
     if (running_) return;
     const auto result = mdns_init();
     if (result != ESP_OK) {
@@ -30,12 +30,30 @@ void LocalName::start() {
     if (named != ESP_OK) {
         ESP_LOGW("local_name", "Cannot advertise %s.local: %s", Host, esp_err_to_name(named));
         stop();
+        return;
     }
+    // DNS-SD (Bonjour): clients find the web admin and the SCPI port by browsing, without a name or address.
+    if (instance && *instance) mdns_instance_name_set(instance);
+    mdns_txt_item_t page[] = {{"path", "/"}};
+    if (mdns_service_add(nullptr, "_http", "_tcp", 80, page, 1) != ESP_OK)
+        ESP_LOGW("local_name", "Cannot advertise the web admin");
+    scpi(scpiPort);
+}
+
+void LocalName::scpi(uint16_t port) {
+    if (!running_ || port == scpiPort_) return;
+    if (scpiPort_) mdns_service_remove("_scpi-raw", "_tcp");
+    scpiPort_ = 0;
+    if (!port) return;
+    mdns_txt_item_t text[] = {{"txtvers", "1"}, {"product", "OpenOSC"}};
+    if (mdns_service_add(nullptr, "_scpi-raw", "_tcp", port, text, 2) == ESP_OK) scpiPort_ = port;
+    else ESP_LOGW("local_name", "Cannot advertise SCPI");
 }
 
 void LocalName::stop() {
     if (!running_) return;
     mdns_free();
     running_ = false;
+    scpiPort_ = 0;
 }
 }

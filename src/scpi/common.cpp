@@ -1,3 +1,4 @@
+#include "openosc/application/fork_build.hpp"
 #include "openosc/scpi/engine.hpp"
 #include "openosc/data/decimal.hpp"
 #include "openosc/platform/input.hpp"
@@ -48,6 +49,9 @@ bool Engine::common(const Command &c) {
         if (!c.query || *c.argument) error(-108, c.query);
         else if (!backend_.wirelessStatus(text, sizeof text)) error(-241, true);
         else reply("%s", text);
+    } else if (match("SYSTem:FORK")) { // This fork's name and build; upstream firmware answers -113.
+        if (!c.query || *c.argument) error(-108, c.query);
+        else reply("%s,%s", ForkBuild::Name, ForkBuild::Build);
     } else if (match("SYSTem:WIRE:RSSI")) {
         if (!c.query || *c.argument) error(-108, c.query);
         else {

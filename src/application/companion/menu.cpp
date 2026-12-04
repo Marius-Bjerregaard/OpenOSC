@@ -3,6 +3,7 @@
 #include "openosc/i18n/text.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #if defined(__arm__)
+#include "openosc/application/fork_build.hpp"
 #include "openosc/application/controller.hpp"
 #include "openosc/companion/file_storage.hpp"
 #include "openosc/platform/board.hpp"
@@ -304,6 +305,15 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         !upload_.open()); // An SCPI firmware upload owns its .TMP and the name it replaces in /openosc/UPDATE.
     if (shutdown_ != Shutdown::None || recoveryPending_) link.stop(true);
     now = Board::milliseconds(); // Storage work can precede the first wire poll of a reserved window.
+    if (link.engaged()) { // For the module's Bluetooth Device Information and Battery services.
+        companion::DeviceInfo info;
+        const auto battery = battery_.state();
+        if (battery.measured && battery.percent <= 100) info.battery = battery.percent;
+        info.externalPower = battery.external;
+        info.model = OPENOSC_BOARD;
+        std::snprintf(info.firmware, sizeof info.firmware, "%s", ForkBuild::Version);
+        link.deviceInfo(info);
+    }
     auto &menu = rows();
     const auto previous = link.time(menu.now);
     link.poll(now, link.engaged() && data_.companionWindow(link.state() == companion::Link::State::Stopping,

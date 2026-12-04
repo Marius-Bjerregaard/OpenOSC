@@ -1,6 +1,7 @@
 #pragma once
 #include "bridge.hpp"
 #include "scpi_websocket.hpp"
+#include "openosc/companion/known_networks.hpp"
 #include "openosc/companion/signal_levels.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #include "esp_event.h"
@@ -34,8 +35,14 @@ public:
     bool mode(Mode value, uint32_t now);
     bool scan();
     bool join(const char *ssid, const char *password, uint32_t now);
-    // Erases the saved network; Station mode stops.
-    bool forget(uint32_t now);
+    // Forgets a saved network. No name: the one in use. Forgetting the one in use stops Station mode
+    // and puts the next saved network, if any, in its place.
+    bool forget(const char *ssid, uint32_t now);
+    const KnownNetworks &known() const { return known_; }
+    bool hasKnown() const { return known_.count != 0; }
+    // After a scan: the strongest saved network seen becomes the one in use. False: none was seen.
+    bool selectKnown();
+    bool scanListFull() const { return count_ >= Networks; }
     const wifi_ap_record_t *network(unsigned index) const { return index < count_ ? networks_ + index : nullptr; }
     unsigned count() const { return count_; }
     uint8_t flags() const;
@@ -81,6 +88,9 @@ private:
     void serveDns();
     void offerDns(uint32_t ip);
     bool saveDevelopment(bool enabled);
+    bool saveStation();
+    bool saveKnown();
+    KnownNetworks known_{};
     Bridge &bridge_;
     ScpiWebSocket webScpi_;
     LocalName localName_;

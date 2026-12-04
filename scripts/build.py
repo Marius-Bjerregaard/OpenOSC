@@ -85,6 +85,12 @@ if image_kind == "application":
     env.Append(LIBS=["m"])
     version = (root / "VERSION").read_text().strip()
     env.Append(CPPDEFINES=[("OPENOSC_VERSION", '\\"' + version + '\\"')])
+    # The fork's build number from its CI (include/openosc/application/fork_build.hpp): letters and digits only.
+    fork = os.environ.get("OPENOSC_FORK_BUILD", "")
+    if fork:
+        if not fork.isalnum() or len(fork) > 12:
+            sys.exit("OPENOSC_FORK_BUILD must be up to 12 letters or digits")
+        env.Append(CPPDEFINES=[("OPENOSC_FORK", '\\"' + fork + '\\"')])
 
     def package_application(source, target, env):
         import importlib.util

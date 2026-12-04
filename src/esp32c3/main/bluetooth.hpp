@@ -1,7 +1,9 @@
 #pragma once
 #include "ble_output.hpp"
 #include "bridge.hpp"
+#include "openosc/companion/device_info.hpp"
 #include "openosc/companion/signal_levels.hpp"
+#include "openosc/companion/wifi_setup.hpp"
 #include <atomic>
 #include "freertos/FreeRTOS.h"
 #include "host/ble_gap.h"
@@ -23,15 +25,15 @@ public:
 
     // Wi-Fi setup over Bluetooth: a second GATT service beside the SCPI one (docs/ble-wifi-setup.md).
     // Writes arrive on the NimBLE host task; the main loop takes them here and answers with notify().
-    struct WifiRequest {
-        enum class Kind : uint8_t { None, Scan, Join, Status, Forget } kind = Kind::None;
-        char ssid[SsidBytes + 1]{};
-        char password[PasswordBytes + 1]{};
-    };
+    using WifiRequest = wifisetup::Request;
     bool takeWifiRequest(WifiRequest &request);
     bool wifiSubscribed() const { return wifiSubscribed_.load() && connected(); }
     bool notifyWifi(const uint8_t *bytes, size_t count);
+    // The instrument's model, firmware and battery, served by the standard Device Information and
+    // Battery services (readable without pairing).
+    void deviceInfo(const DeviceInfo &info);
 private:
+    static int infoAccess(uint16_t, uint16_t, ble_gatt_access_ctxt *, void *);
     static int wifiAccess(uint16_t, uint16_t, ble_gatt_access_ctxt *, void *);
     static void synced();
     static void host(void *);
@@ -47,10 +49,11 @@ private:
     std::atomic<uint16_t> handle_{BLE_HS_CONN_HANDLE_NONE};
     std::atomic<int8_t> rssi_{SignalUnavailable};
     ble_npl_callout rssiTimer_{};
-    uint16_t notify_ = 0, wifiNotify_ = 0;
+    uint16_t notify_ = 0, wifiNotify_ = 0, batteryLevel_ = 0;
     std::atomic<bool> wifiSubscribed_{false};
-    portMUX_TYPE wifiLock_ = portMUX_INITIALIZER_UNLOCKED;
+    portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED; // wifiRequest_ and info_, between the host task and the main loop.
     WifiRequest wifiRequest_{};
+    DeviceInfo info_{};
     uint8_t address_ = 0;
     uint32_t passkey_ = 0;
     bool initialized_ = false;
