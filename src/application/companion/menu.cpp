@@ -250,7 +250,12 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                     view_.notify(Tooltip::Unavailable, tr(TextId::MsgDevelopmentModeKeepsPowerOn), now);
                     return;
                 }
-                accepted = link.active() ? link.stop() : link.start();
+                const bool on = !link.active();
+                accepted = on ? link.start() : link.stop();
+                if (accepted && prefs_.wirelessPower != uint8_t(on)) { // Restored at the next startup.
+                    prefs_.wirelessPower = on;
+                    changed(now);
+                }
             }
             if (item == Menu::WirelessSwd) accepted = link.request(Command::PrepareSwd);
             if (item == Menu::Networks) {

@@ -21,6 +21,7 @@
 #include "openosc/application/scpi_backend.hpp"
 #include "openosc/application/power_hold.hpp"
 #include "openosc/usb/instrument_usb.hpp"
+#include "openosc/companion/link.hpp"
 #ifdef OPENOSC_DIAG_MAILBOX
 #include "openosc/application/local_control.hpp"
 #endif
@@ -145,6 +146,10 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     started_ = uiReady_ && backend && applied.ok();
     if (bootStart_.armed) guardConfirmation_.armed(Board::milliseconds());
     performance_.start(DWT->CYCCNT);
+#if defined(__arm__)
+    // The Wireless Module as the user left it; the module restores its own Wi-Fi and Bluetooth.
+    if (uiReady_ && prefs_.wirelessPower) companion::link().start();
+#endif
     InputService::enable();
     while (true) {
         const uint32_t passStart = Board::milliseconds();

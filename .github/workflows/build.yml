@@ -3,6 +3,7 @@ name: Build firmware
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'bve/OpenOSC'
+    if: github.repository == 'bve/OpenOSC' || github.repository_owner == 'Marius-Bjerregaard'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -68,3 +69,25 @@ jobs:
           path: ${{ steps.packages.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
+
+  # Fork releases: push a tag such as v0.23.11-m1 and the packages built above become a GitHub release.
+  release:
+    if: github.repository_owner == 'Marius-Bjerregaard' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download firmware packages
+        uses: actions/download-artifact@v7
+        with:
+          name: OpenOSC-firmware
+          path: firmware
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "OpenOSC $GITHUB_REF_NAME" \
+            --notes "Fork build: restores Wireless Module power, Wi-Fi and Bluetooth at startup, and adds Wi-Fi setup over Bluetooth (docs/ble-wifi-setup.md)." \
+            $(find firmware -type f \( -name '*.ZTK' -o -name '*.OSC' -o -name '*.zip' -o -name '*.bin' -o -name 'SHA256SUMS' \))

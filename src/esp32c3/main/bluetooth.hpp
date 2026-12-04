@@ -3,6 +3,7 @@
 #include "bridge.hpp"
 #include "openosc/companion/signal_levels.hpp"
 #include <atomic>
+#include "freertos/FreeRTOS.h"
 #include "host/ble_gap.h"
 #include "host/ble_gatt.h"
 #include "nimble/nimble_npl.h"
@@ -19,7 +20,19 @@ public:
     void disconnect();
     void shutdown();
     void poll(uint32_t now);
+
+    // Wi-Fi setup over Bluetooth: a second GATT service beside the SCPI one (docs/ble-wifi-setup.md).
+    // Writes arrive on the NimBLE host task; the main loop takes them here and answers with notify().
+    struct WifiRequest {
+        enum class Kind : uint8_t { None, Scan, Join, Status, Forget } kind = Kind::None;
+        char ssid[SsidBytes + 1]{};
+        char password[PasswordBytes + 1]{};
+    };
+    bool takeWifiRequest(WifiRequest &request);
+    bool wifiSubscribed() const { return wifiSubscribed_.load() && connected(); }
+    bool notifyWifi(const uint8_t *bytes, size_t count);
 private:
+    static int wifiAccess(uint16_t, uint16_t, ble_gatt_access_ctxt *, void *);
     static void synced();
     static void host(void *);
     static void sampleRssi(ble_npl_event *);
@@ -34,7 +47,10 @@ private:
     std::atomic<uint16_t> handle_{BLE_HS_CONN_HANDLE_NONE};
     std::atomic<int8_t> rssi_{SignalUnavailable};
     ble_npl_callout rssiTimer_{};
-    uint16_t notify_ = 0;
+    uint16_t notify_ = 0, wifiNotify_ = 0;
+    std::atomic<bool> wifiSubscribed_{false};
+    portMUX_TYPE wifiLock_ = portMUX_INITIALIZER_UNLOCKED;
+    WifiRequest wifiRequest_{};
     uint8_t address_ = 0;
     uint32_t passkey_ = 0;
     bool initialized_ = false;

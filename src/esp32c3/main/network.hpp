@@ -34,6 +34,8 @@ public:
     bool mode(Mode value, uint32_t now);
     bool scan();
     bool join(const char *ssid, const char *password, uint32_t now);
+    // Erases the saved network; Station mode stops.
+    bool forget(uint32_t now);
     const wifi_ap_record_t *network(unsigned index) const { return index < count_ ? networks_ + index : nullptr; }
     unsigned count() const { return count_; }
     uint8_t flags() const;
@@ -56,6 +58,14 @@ public:
     bool setWifiPower(uint8_t value);
     bool setApPassword(const char *value, uint32_t now);
     Mode startupMode() const { return *ssid_ ? Mode::Station : Mode::AccessPoint; }
+    bool scanning() const { return scanning_; }
+    bool joining() const { return joiningUntil_ != 0; }
+    // The Wi-Fi mode and Bluetooth state the user chose last, restored when the instrument wakes
+    // the module. Nothing saved (stock behaviour): Wi-Fi and Bluetooth stay off.
+    struct Preference { Mode wifi = Mode::Off; bool ble = false; };
+    Preference preference() const;
+    bool saveWifiPreference(Mode value);
+    bool saveBlePreference(bool value);
     bool developmentAllowed() const { return developmentAllowed_.load(); }
     bool developmentEnabled() const { return developmentEnabled_.load(); }
     void clearDevelopmentAccess() { developmentAllowed_.store(false); }

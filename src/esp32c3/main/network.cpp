@@ -169,6 +169,14 @@ bool Network::join(const char *ssid, const char *password, uint32_t now) {
            nvs_commit(nvs_) == ESP_OK;
 }
 
+bool Network::forget(uint32_t now) {
+    if (mode_ == Mode::Station && !mode(Mode::Off, now)) return false;
+    *ssid_ = *password_ = '\0';
+    const auto ssid = nvs_erase_key(nvs_, "ssid"), password = nvs_erase_key(nvs_, "password");
+    return (ssid == ESP_OK || ssid == ESP_ERR_NVS_NOT_FOUND) &&
+           (password == ESP_OK || password == ESP_ERR_NVS_NOT_FOUND) && nvs_commit(nvs_) == ESP_OK;
+}
+
 bool Network::scan() {
     if (scanning_ || joiningUntil_) return false;
     if (!start(mode_ == Mode::AccessPoint ? WIFI_MODE_APSTA : WIFI_MODE_STA)) return false;
@@ -271,6 +279,23 @@ bool Network::setApPassword(const char *value, uint32_t now) {
     if (nvs_set_str(nvs_, ApPasswordKey, value) != ESP_OK || nvs_commit(nvs_) != ESP_OK) return false;
     std::strcpy(apPassword_, value);
     return mode_ != Mode::AccessPoint || mode(Mode::AccessPoint, now);
+}
+Network::Preference Network::preference() const {
+    Preference value;
+    uint8_t stored = 0;
+    if (nvs_get_u8(nvs_, WifiModeKey, &stored) == ESP_OK && stored <= uint8_t(Mode::AccessPoint)) value.wifi = Mode(stored);
+    if (nvs_get_u8(nvs_, BleKey, &stored) == ESP_OK) value.ble = stored == 1;
+    return value;
+}
+bool Network::saveWifiPreference(Mode value) {
+    uint8_t stored = UINT8_MAX;
+    if (nvs_get_u8(nvs_, WifiModeKey, &stored) == ESP_OK && stored == uint8_t(value)) return true;
+    return nvs_set_u8(nvs_, WifiModeKey, uint8_t(value)) == ESP_OK && nvs_commit(nvs_) == ESP_OK;
+}
+bool Network::saveBlePreference(bool value) {
+    uint8_t stored = UINT8_MAX;
+    if (nvs_get_u8(nvs_, BleKey, &stored) == ESP_OK && stored == uint8_t(value)) return true;
+    return nvs_set_u8(nvs_, BleKey, uint8_t(value)) == ESP_OK && nvs_commit(nvs_) == ESP_OK;
 }
 bool Network::saveDevelopment(bool enabled) {
     return nvs_set_u8(nvs_, DevelopmentKey, enabled) == ESP_OK && nvs_commit(nvs_) == ESP_OK;

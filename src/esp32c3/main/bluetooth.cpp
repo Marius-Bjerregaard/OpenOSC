@@ -17,6 +17,12 @@ namespace {
 const ble_uuid128_t service = BLE_UUID128_INIT(0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x01,0x00,0x40,0x6e);
 const ble_uuid128_t rx = BLE_UUID128_INIT(0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x02,0x00,0x40,0x6e);
 const ble_uuid128_t tx = BLE_UUID128_INIT(0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x03,0x00,0x40,0x6e);
+// OpenOSC Wi-Fi setup: service 6f736369-6c6c-6f73-636f-706500000010, control ...11, events ...12
+// (little-endian below).
+const ble_uuid128_t wifiService = BLE_UUID128_INIT(0x10,0x00,0x00,0x00,0x65,0x70,0x6f,0x63,0x73,0x6f,0x6c,0x6c,0x69,0x63,0x73,0x6f);
+const ble_uuid128_t wifiControl = BLE_UUID128_INIT(0x11,0x00,0x00,0x00,0x65,0x70,0x6f,0x63,0x73,0x6f,0x6c,0x6c,0x69,0x63,0x73,0x6f);
+const ble_uuid128_t wifiEvents = BLE_UUID128_INIT(0x12,0x00,0x00,0x00,0x65,0x70,0x6f,0x63,0x73,0x6f,0x6c,0x6c,0x69,0x63,0x73,0x6f);
+enum WifiOpcode : uint8_t { OpScan = 1, OpJoin = 2, OpStatus = 3, OpForget = 4 };
 uint32_t nowMs() { return esp_timer_get_time() / 1000; }
 const char *const Tag = "bluetooth";
 }
@@ -45,10 +51,23 @@ bool Bluetooth::enable(bool on, const char *name, uint32_t pin) {
         characteristics[1].arg = this;
         characteristics[1].val_handle = &notify_;
         characteristics[1].flags = BLE_GATT_CHR_F_NOTIFY;
-        static ble_gatt_svc_def services[2]{};
+        static ble_gatt_chr_def wifiCharacteristics[3]{};
+        wifiCharacteristics[0].uuid = &wifiControl.u;
+        wifiCharacteristics[0].access_cb = wifiAccess;
+        wifiCharacteristics[0].arg = this;
+        wifiCharacteristics[0].flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN;
+        wifiCharacteristics[1].uuid = &wifiEvents.u;
+        wifiCharacteristics[1].access_cb = wifiAccess;
+        wifiCharacteristics[1].arg = this;
+        wifiCharacteristics[1].val_handle = &wifiNotify_;
+        wifiCharacteristics[1].flags = BLE_GATT_CHR_F_NOTIFY;
+        static ble_gatt_svc_def services[3]{};
         services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
         services[0].uuid = &service.u;
         services[0].characteristics = characteristics;
+        services[1].type = BLE_GATT_SVC_TYPE_PRIMARY;
+        services[1].uuid = &wifiService.u;
+        services[1].characteristics = wifiCharacteristics;
         if (ble_gatts_count_cfg(services) || ble_gatts_add_svcs(services)) {
             nimble_port_deinit();
             current_ = nullptr;
@@ -157,6 +176,7 @@ int Bluetooth::event(ble_gap_event *e, void *context) {
         self.rssi_ = SignalUnavailable;
         if (self.rssiTimerReady_) ble_npl_callout_stop(&self.rssiTimer_);
         self.subscribed_ = false;
+        self.wifiSubscribed_ = false;
         self.bridge_.close(Bridge::Owner::Ble);
         self.advertise();
         break;
@@ -166,6 +186,8 @@ int Bluetooth::event(ble_gap_event *e, void *context) {
             self.subscribed_ = e->subscribe.cur_notify;
             if (self.subscribed_) self.connectBridge(e->subscribe.conn_handle);
             else self.bridge_.close(Bridge::Owner::Ble);
+        } else if (e->subscribe.attr_handle == self.wifiNotify_) {
+            self.wifiSubscribed_ = e->subscribe.cur_notify;
         }
         break;
     case BLE_GAP_EVENT_ENC_CHANGE: self.connectBridge(e->enc_change.conn_handle); break;
@@ -189,6 +211,54 @@ int Bluetooth::access(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctxt, voi
     if (ble_hs_mbuf_to_flat(ctxt->om, bytes, sizeof bytes, &count) || self.bridge_.space(Bridge::Owner::Ble) < count)
         return BLE_ATT_ERR_INSUFFICIENT_RES;
     return self.bridge_.input(Bridge::Owner::Ble, bytes, count, nowMs()) == count ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+}
+int Bluetooth::wifiAccess(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctxt, void *context) {
+    auto &self = *static_cast<Bluetooth *>(context);
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR || handle != self.handle_ || !self.enabled_)
+        return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+    uint8_t bytes[2 + SsidBytes + PasswordBytes]{};
+    uint16_t count = 0;
+    if (ble_hs_mbuf_to_flat(ctxt->om, bytes, sizeof bytes, &count) || !count) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    WifiRequest request;
+    switch (bytes[0]) {
+    case OpScan: request.kind = WifiRequest::Kind::Scan; break;
+    case OpStatus: request.kind = WifiRequest::Kind::Status; break;
+    case OpForget: request.kind = WifiRequest::Kind::Forget; break;
+    case OpJoin: {
+        // [2][SSID length][SSID][password]: the password runs to the end (empty: an open network).
+        const unsigned ssid = count >= 2 ? bytes[1] : 0;
+        const unsigned password = count >= 2 + ssid ? count - 2 - ssid : PasswordBytes + 1;
+        if (!ssid || ssid > SsidBytes || password > PasswordBytes || (password && password < 8))
+            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        std::memcpy(request.ssid, bytes + 2, ssid);
+        std::memcpy(request.password, bytes + 2 + ssid, password);
+        if (std::strlen(request.ssid) != ssid || std::strlen(request.password) != password)
+            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        request.kind = WifiRequest::Kind::Join;
+        break;
+    }
+    default: return BLE_ATT_ERR_REQ_NOT_SUPPORTED;
+    }
+    portENTER_CRITICAL(&self.wifiLock_);
+    self.wifiRequest_ = request; // A newer request replaces one not yet taken.
+    portEXIT_CRITICAL(&self.wifiLock_);
+    return 0;
+}
+bool Bluetooth::takeWifiRequest(WifiRequest &request) {
+    portENTER_CRITICAL(&wifiLock_);
+    request = wifiRequest_;
+    wifiRequest_ = {}; // Also clears the password.
+    portEXIT_CRITICAL(&wifiLock_);
+    return request.kind != WifiRequest::Kind::None;
+}
+bool Bluetooth::notifyWifi(const uint8_t *bytes, size_t count) {
+    const auto handle = handle_.load();
+    if (!enabled_ || !wifiSubscribed() || handle == BLE_HS_CONN_HANDLE_NONE) return false;
+    const auto mtu = ble_att_mtu(handle);
+    if (mtu < 4) return false;
+    count = std::min<size_t>(count, mtu - 3);
+    auto *packet = ble_hs_mbuf_from_flat(bytes, count);
+    return packet && ble_gatts_notify_custom(handle, wifiNotify_, packet) == 0; // Takes the packet.
 }
 void Bluetooth::poll(uint32_t now) {
     const auto handle = handle_.load();
