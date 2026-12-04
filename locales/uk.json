@@ -6,6 +6,8 @@
         "english": "Ukrainian"
     },
     "strings": {
+        "fork_colour_theme": "Колірна тема",
+        "fork_connect_phone": "Підключити телефон",
         "back": "Назад",
         "on": "Увімк.",
         "off": "Вимк.",

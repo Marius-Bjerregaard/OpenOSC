@@ -13,6 +13,8 @@
 #include "openosc/ui/editors/property_list.hpp"
 #include "openosc/ui/settings/view.hpp"
 #include "openosc/ui/components/choice_popup.hpp"
+#include "openosc/ui/components/keyboard_view.hpp"
+#include "openosc/ui/components/qr_code.hpp"
 #include "openosc/ui/components/battery_indicator.hpp"
 #include "openosc/ui/components/record_overview.hpp"
 #include "openosc/ui/images/browser.hpp"
@@ -92,6 +94,10 @@ public:
     const ui::SoftKeys &generatorKeys(const ui::GeneratorKeys &keys) { return generator_.keys(keys); }
     void generatorActive(bool enabled);
     void usbConnected(bool connected);
+    // The Wireless Module's radio in use, in the USB icon's place while no USB host is connected: in the
+    // accent colour once linked (an address, a central), muted while it waits.
+    enum class Wireless : uint8_t { None, Wifi, Bluetooth };
+    void wireless(Wireless radio, bool linked);
     void battery(const power::BatteryState &state) { battery_.update(state); }
     void batteryDisplay(uint32_t mode);
     void fps(bool visible, uint32_t value);
@@ -114,6 +120,11 @@ public:
     void properties(const ui::PropertyList &properties, unsigned selected); // Browsing on `selected`.
     void properties(const ui::PropertyList &properties, const ui::PropertyNavigator &navigator);
     void frequencyEditor(const ui::FrequencyEditor &editor);
+    // The Wi-Fi password page (fork): the text typed so far, the keyboard and what F1-F4 do.
+    void passwordKeyboard(const ui::Keyboard &keys, const char *network);
+    // The "Connect phone" page (fork): a QR code for `code` (none when null or empty) beside the
+    // network's name, its password (null: none to show) and the address.
+    void connectPhone(const char *code, const char *network, const char *password, const char *address);
     void settings(const ui::SettingsMenu &menu, const ui::SettingsProperties &rows, const ui::PropertyNavigator &navigator,
                   const char *persistence);
     void information(const ui::SettingsMenu &menu, const DeviceInfo &info);
@@ -174,6 +185,8 @@ private:
     // cards keep the screen's colours, as under the decoder, Bode or Remote).
     const ui::MenuPalette *menuKeys() const;
     ui::ChoicePopup choicePopup_;
+    ui::KeyboardView keyboardView_;
+    ui::QrCode qrCode_;
     ui::GeneratorPreview draftPreview_;
     lv_obj_t *draftPreviewObject_ = nullptr;
     ui::MenuContent menuContent_;
@@ -235,6 +248,11 @@ private:
     Tooltip noticeKind_ = Tooltip::Critical; // The kind of the notice on show.
     uint8_t tooltipsHidden_ = 0;
     bool usbConnected_ = false;
+    void showWireless();
+    lv_obj_t *wifiIndicator_ = nullptr, *bluetoothIndicator_ = nullptr;
+    Wireless wireless_ = Wireless::None;
+    bool wirelessLinked_ = false;
+    uint32_t wirelessAccent_ = 0x38bdf8, wirelessMuted_ = 0x94a3b8;
     MeasurementMode mode_ = MeasurementMode::Oscilloscope;
     MenuContrast menuContrast_ = MenuContrast::Theme;
     ui::MenuPalette menuPalette_; // menuFrame's: every row, list and text of the menu on show.

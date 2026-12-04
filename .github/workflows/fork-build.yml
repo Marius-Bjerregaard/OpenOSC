@@ -14,8 +14,6 @@ concurrency:
   group: fork-build-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  OPENOSC_FORK_BUILD: m${{ github.run_number }}
 
 jobs:
   tests:
@@ -88,6 +86,8 @@ jobs:
       - name: Build firmware packages
         id: packages
         run: |
+          # The fork's build number: this workflow's run number, after the ten builds that came before it.
+          export OPENOSC_FORK_BUILD="m$((GITHUB_RUN_NUMBER + 10))"
           languages=""
           if [ -f locales/da.json ]; then languages="da"; fi
           python scripts/build_firmware.py --boards zt703s --languages "$languages"
@@ -124,6 +124,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          OPENOSC_FORK_BUILD="m$((GITHUB_RUN_NUMBER + 10))"
           version=$(find firmware -name 'OpenOSC-Recovery-ZT703S-v*.ZTK' | sed -E 's/.*-v([0-9.]+)\.ZTK/\1/' | head -1)
           tag="v${version}-${OPENOSC_FORK_BUILD}"
           cat > notes.md <<NOTES

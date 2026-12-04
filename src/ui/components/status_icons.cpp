@@ -15,6 +15,9 @@ lv_image_dsc_t alphaImage(const uint8_t *alpha) {
     return image;
 }
 const lv_image_dsc_t usbImage = alphaImage(usbIconAlpha), generatorImage = alphaImage(generatorIconAlpha);
+const lv_image_dsc_t wifiImage = alphaImage(wifiIconAlpha), bluetoothImage = alphaImage(bluetoothIconAlpha);
+static_assert(sizeof wifiIconAlpha == StatusIcons::Width * StatusIcons::Height &&
+              sizeof bluetoothIconAlpha == StatusIcons::Width * StatusIcons::Height, "Icon size");
 lv_obj_t *icon(lv_obj_t *parent, const lv_image_dsc_t *image, int x, int y, uint32_t color) {
     auto *object = lv_image_create(parent);
     lv_image_set_src(object, image);
@@ -28,4 +31,6 @@ static_assert(sizeof usbIconAlpha == StatusIcons::Width * StatusIcons::Height &&
 } // namespace
 lv_obj_t *StatusIcons::usb(lv_obj_t *parent, int x, int y, uint32_t color) { return icon(parent, &usbImage, x, y, color); }
 lv_obj_t *StatusIcons::generator(lv_obj_t *parent, int x, int y, uint32_t color) { return icon(parent, &generatorImage, x, y, color); }
+lv_obj_t *StatusIcons::wifi(lv_obj_t *parent, int x, int y, uint32_t color) { return icon(parent, &wifiImage, x, y, color); }
+lv_obj_t *StatusIcons::bluetooth(lv_obj_t *parent, int x, int y, uint32_t color) { return icon(parent, &bluetoothImage, x, y, color); }
 } // namespace openosc::ui

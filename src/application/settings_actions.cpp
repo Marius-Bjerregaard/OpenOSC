@@ -129,6 +129,11 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
     prefs_.menuLeftStep = chosen.menuLeftStep;
     // Menu contrast (GitHub #44): the next menu draw takes it; the open Settings page is redrawn after this.
     prefs_.menuContrast = chosen.menuContrast; view_.menuContrast(prefs_.menuContrast);
+    // Colour theme (fork): every view is built again in it, as a language change does.
+    if (chosen.colorTheme() != prefs_.colorTheme()) {
+        prefs_.colorTheme(chosen.colorTheme());
+        rebuildView();
+    }
     // Language: every view is built again in it (as a theme change does); the open Settings page is
     // redrawn after this, the instrument screen when Settings closes. Saved with the rest (changed()).
     if (chosen.language != prefs_.language) {

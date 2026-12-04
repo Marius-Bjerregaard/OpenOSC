@@ -28,6 +28,8 @@ void ApplicationView::build(const Theme &theme) {
     adjustment_ = adjustmentTitle_ = adjustmentValue_ = nullptr;
     if (generatorIndicator_) lv_obj_delete(generatorIndicator_);
     if (usbIndicator_) lv_obj_delete(usbIndicator_);
+    if (wifiIndicator_) lv_obj_delete(wifiIndicator_);
+    if (bluetoothIndicator_) lv_obj_delete(bluetoothIndicator_);
     if (fps_) lv_obj_delete(fps_);
     if (trigger_) lv_obj_delete(trigger_);
     if (edge_) lv_obj_delete(edge_);
@@ -70,6 +72,11 @@ void ApplicationView::build(const Theme &theme) {
     generatorOn_ = false;
     usbIndicator_ = ui::StatusIcons::usb(screen, Layout::Usb.x, 4, theme.accent);
     lv_obj_set_hidden(usbIndicator_,true); usbConnected_ = false;
+    wifiIndicator_ = ui::StatusIcons::wifi(screen, Layout::Usb.x, 4, theme.accent);
+    bluetoothIndicator_ = ui::StatusIcons::bluetooth(screen, Layout::Usb.x, 4, theme.accent);
+    lv_obj_set_hidden(wifiIndicator_, true);
+    lv_obj_set_hidden(bluetoothIndicator_, true);
+    wireless_ = Wireless::None; // The controller reports the radio again on its next pass.
     overview_.create(screen, theme);
     edge_ = lv_line_create(screen);
     lv_obj_set_pos(edge_,Layout::edge(Layout::Trigger).x,5);
@@ -141,6 +148,8 @@ void ApplicationView::placeClock() {
         clockLayout_ = layout;
         const bool dense = layout == 2;
         lv_obj_set_x(usbIndicator_, (dense ? Layout::UsbDense : Layout::Usb).x);
+        if (wifiIndicator_) lv_obj_set_x(wifiIndicator_, (dense ? Layout::UsbDense : Layout::Usb).x);
+        if (bluetoothIndicator_) lv_obj_set_x(bluetoothIndicator_, (dense ? Layout::UsbDense : Layout::Usb).x);
         lv_obj_set_x(generatorIndicator_, (dense ? Layout::GeneratorDense : Layout::Generator).x);
         lv_obj_set_x(overview_.root(), (dense ? Layout::OverviewDense : Layout::Overview).x);
         lv_obj_set_pos(clock_, Layout::clock(dense).x, Layout::clockY(dense));
@@ -307,6 +316,9 @@ void ApplicationView::paintStatusIndicators() {
         battery_.colors();
     }
     lv_obj_set_style_image_recolor(usbIndicator_, lv_color_hex(usb), 0);
+    wirelessAccent_ = usb;
+    wirelessMuted_ = muted;
+    showWireless();
     lv_obj_set_style_image_recolor(generatorIndicator_, lv_color_hex(generator), 0);
     ui::Elements::textColor(fps_, muted);
 }
@@ -356,6 +368,24 @@ void ApplicationView::usbConnected(bool connected) {
     if (usbConnected_ == connected) return;
     usbConnected_ = connected; lv_obj_set_hidden(usbIndicator_,!connected);
     if (connected) raiseStatusIndicator(usbIndicator_);
+    showWireless();
+}
+void ApplicationView::wireless(Wireless radio, bool linked) {
+    if (wireless_ == radio && wirelessLinked_ == linked) return;
+    wireless_ = radio;
+    wirelessLinked_ = linked;
+    showWireless();
+}
+// One icon in the USB place: USB while a host is connected, else the module's radio.
+void ApplicationView::showWireless() {
+    if (!wifiIndicator_ || !bluetoothIndicator_) return;
+    const Wireless radio = usbConnected_ ? Wireless::None : wireless_;
+    lv_obj_set_hidden(wifiIndicator_, radio != Wireless::Wifi);
+    lv_obj_set_hidden(bluetoothIndicator_, radio != Wireless::Bluetooth);
+    lv_obj_t *icon = radio == Wireless::Wifi ? wifiIndicator_ : radio == Wireless::Bluetooth ? bluetoothIndicator_ : nullptr;
+    if (!icon) return;
+    lv_obj_set_style_image_recolor(icon, lv_color_hex(wirelessLinked_ ? wirelessAccent_ : wirelessMuted_), 0);
+    raiseStatusIndicator(icon);
 }
 void ApplicationView::notify(Tooltip kind, const char *text, uint32_t now, Notice notice) {
     if (!Tooltips::shown(tooltipsHidden_, kind)) return; // Before LVGL: a hidden kind costs nothing.

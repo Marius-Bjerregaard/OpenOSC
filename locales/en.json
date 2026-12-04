@@ -6,6 +6,8 @@
         "english": "English"
     },
     "strings": {
+        "fork_colour_theme": "Color theme",
+        "fork_connect_phone": "Connect phone",
         "back": "Back",
         "on": "On",
         "off": "Off",

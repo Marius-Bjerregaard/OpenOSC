@@ -6,6 +6,8 @@
         "english": "Simplified Chinese"
     },
     "strings": {
+        "fork_colour_theme": "颜色主题",
+        "fork_connect_phone": "连接手机",
         "back": "返回",
         "on": "开",
         "off": "关",

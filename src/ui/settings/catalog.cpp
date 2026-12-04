@@ -55,6 +55,7 @@ constexpr SettingsEntry tooltips[] = {
     {TextId::Back, Action::Back},
 };
 constexpr SettingsEntry appearance[] = {
+    {TextId::ForkColourTheme, Action::ColorTheme},
     {TextId::SettingsReloadThemeJson, Action::ReloadTheme},
     {TextId::SettingsUseBuiltInTheme, Action::BuiltinTheme},
     {TextId::Back, Action::Back},

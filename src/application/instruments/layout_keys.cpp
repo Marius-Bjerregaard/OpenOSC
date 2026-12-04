@@ -1,4 +1,6 @@
 #include "openosc/application/controller.hpp"
+#include "openosc/settings/color_themes.hpp"
+#include <new>
 #include "openosc/ui/editors/scope_actions.hpp"
 
 namespace openosc {
@@ -10,10 +12,22 @@ void ApplicationController::applyLooks() {
     view_.meterArrangement(prefs_.meter.digitalArrangement, prefs_.meter.analogArrangement);
     view_.scopeAppearance(prefs_.scope.appearance);
 }
+namespace {
+// The theme in a palette (Settings > Display > Appearance > Colour theme): a whole theme (2.3 KiB), in
+// SRAM4 beside the JSON workspace's themes, as DTCM has no room for it.
+Theme &paletteTheme() {
+    alignas(Theme) static uint8_t storage[sizeof(Theme)] __attribute__((section(".settings_workspace")));
+    static auto *theme = new (storage) Theme(Theme::builtin());
+    return *theme;
+}
+}
 const Theme &ApplicationController::activeTheme() const {
+    if (prefs_.colorTheme()) return paletteTheme(); // As buildView made it.
     return prefs_.useBuiltinTheme() ? Theme::builtin() : themes_.theme();
 }
 void ApplicationController::buildView(const plot::Options *plot) {
+    if (prefs_.colorTheme())
+        ColorThemes::apply(prefs_.colorTheme(), prefs_.useBuiltinTheme() ? Theme::builtin() : themes_.theme(), paletteTheme());
     view_.build(activeTheme());
     const auto &savedPlot = prefs_.theme == Preferences::ThemeMode::BuiltinDefaults ? Theme::builtin().plot : themes_.theme().plot;
     view_.waveform().configure(plot ? *plot : savedPlot);

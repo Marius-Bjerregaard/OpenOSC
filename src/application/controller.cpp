@@ -148,7 +148,7 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     performance_.start(DWT->CYCCNT);
 #if defined(__arm__)
     // The Wireless Module as the user left it; the module restores its own Wi-Fi and Bluetooth.
-    if (uiReady_ && prefs_.wirelessPower) companion::link().start();
+    if (uiReady_ && prefs_.wirelessPower()) companion::link().start();
 #endif
     InputService::enable();
     while (true) {

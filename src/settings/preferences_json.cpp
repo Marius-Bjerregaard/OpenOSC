@@ -77,8 +77,14 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         const auto power = root["power"].as<JsonObjectConst>();
         if (power.containsKey("wireless_module")) { // Absent in older files: off.
             if (!power["wireless_module"].is<bool>()) return false;
-            candidate.wirelessPower = power["wireless_module"].as<bool>();
+            candidate.wirelessPower(power["wireless_module"].as<bool>());
         }
+    }
+    if (indicators.containsKey("color_theme")) { // Absent in older files: the theme's own colours.
+        if (!indicators["color_theme"].is<const char *>()) return false;
+        const unsigned index = ColorThemes::byKey(indicators["color_theme"]);
+        if (!ColorThemes::valid(index)) return false;
+        candidate.colorTheme(index);
     }
     if (indicators.containsKey("tooltips_off")) { // GitHub #108; absent in older files: every kind shown.
         if (!indicators["tooltips_off"].is<unsigned>() || !Tooltips::valid(indicators["tooltips_off"].as<unsigned>())) return false;
@@ -280,11 +286,12 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["display"]["clock_indicator"] = values.clockIndicator == 1;
     document["display"]["swap_channels"] = values.swapChannels == 1;
     if (values.scopeAdjustmentPopups) document["display"]["scope_adjustment_popups"] = true; // Off: as older files.
+    if (values.colorTheme()) document["display"]["color_theme"] = ColorThemes::key(values.colorTheme()); // Own colours: as older files.
     document["hold_ms"] = values.holdMs();
     document["display"]["battery"] = batteryDisplays[values.batteryDisplay];
     document["power"]["battery_gain_permille"] = int(values.batteryGainPermille);
     document["power"]["battery_offset_mv"] = int(values.batteryOffsetMv);
-    if (values.wirelessPower) document["power"]["wireless_module"] = true; // Off: as older files.
+    if (values.wirelessPower()) document["power"]["wireless_module"] = true; // Off: as older files.
     if (values.idle.wake != IdleSettings::Wake::Off) document["power"]["wake"] = IdleSettings::WakeKeys[unsigned(values.idle.wake)];
     document["usb"]["controller"] = usbControllers[values.usbController];
     document["scope"]["timebase_ns"] = values.timebaseNs;

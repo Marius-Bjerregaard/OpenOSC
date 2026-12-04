@@ -66,7 +66,7 @@ PropertyKind SettingsProperties::kind(unsigned row) const {
     case Action::Brightness: case Action::BatteryGain: case Action::BatteryOffset: return PropertyKind::Number;
     case Action::SwapChannels: case Action::ScopeAdjustmentPopups: case Action::MeterRememberFunction: case Action::KeepScopeZoom:
     case Action::InvertScaleKeys: case Action::GeneratorReference: return PropertyKind::Toggle;
-    case Action::ShowFps: case Action::ClockIndicator: case Action::PanDirection: case Action::MenuLeftKey: case Action::MenuContrast: case Action::HoldTime:
+    case Action::ShowFps: case Action::ClockIndicator: case Action::PanDirection: case Action::MenuLeftKey: case Action::MenuContrast: case Action::HoldTime: case Action::ColorTheme:
     case Action::BatteryDisplay: case Action::RunProfile: case Action::BufferSize:
     case Action::BacklightTimeout: case Action::BacklightIdleLevel: case Action::PowerOffTimeout: case Action::MeasurementWake:
     case Action::GeneratorStartup: case Action::UsbController: case Action::Interleave:
@@ -87,6 +87,7 @@ unsigned SettingsProperties::options(unsigned row) const {
     case Action::PanDirection: case Action::MenuLeftKey: case Action::KeepScopeZoom: case Action::InvertScaleKeys: case Action::GeneratorReference:
     case Action::AutoOffset: return 2;
     case Action::MenuContrast: return MenuContrastCount;
+    case Action::ColorTheme: return ColorThemes::Count;
     case Action::HoldTime: return 3;
     case Action::BatteryDisplay: return 3;
     case Action::RunProfile: return RunModeCount;
@@ -121,6 +122,7 @@ unsigned SettingsProperties::option(unsigned row) const {
     case Action::PanDirection: return prefs_.panReverse;
     case Action::MenuLeftKey: return prefs_.menuLeftStep;
     case Action::MenuContrast: return unsigned(prefs_.menuContrast);
+    case Action::ColorTheme: return prefs_.colorTheme();
     case Action::HoldTime: return prefs_.holdTime;
     case Action::BatteryDisplay: return prefs_.batteryDisplay;
     case Action::RunProfile: return activeRunMode_ < RunModeCount ? activeRunMode_ : prefs_.scope.runMode;
@@ -150,6 +152,10 @@ void SettingsProperties::optionName(unsigned row, unsigned index, char *output, 
     case Action::MenuLeftKey: text(index ? TextId::LeftKeyStep : TextId::Back); break;
     case Action::AutoOffset: text(index ? TextId::AutoOffsetKeepZero : TextId::Auto); break;
     case Action::MenuContrast: text(MenuContrastNames[index % MenuContrastCount]); break;
+    case Action::ColorTheme: // The theme's own colours, then the palettes by name (the same in every language).
+        if (const char *name = ColorThemes::name(index)) std::snprintf(output, capacity, "%s", name);
+        else text(TextId::SchemeCurrent);
+        break;
     case Action::ClockIndicator: case Action::SwapChannels: case Action::ScopeAdjustmentPopups: case Action::MeterRememberFunction:
     case Action::KeepScopeZoom: case Action::InvertScaleKeys: case Action::GeneratorReference: case Action::TooltipUsage: case Action::TooltipUnavailable: case Action::TooltipProgress:
     case Action::TooltipDone: case Action::TooltipAdvisory: text(index ? TextId::On : TextId::Off); break;
@@ -286,6 +292,7 @@ bool SettingsProperties::choose(unsigned row, unsigned index) {
     case Action::PanDirection: prefs_.panReverse = index; break;
     case Action::MenuLeftKey: prefs_.menuLeftStep = index != 0; break;
     case Action::MenuContrast: prefs_.menuContrast = MenuContrast(index); break;
+    case Action::ColorTheme: if (ColorThemes::valid(index)) prefs_.colorTheme(index); break;
     case Action::HoldTime: prefs_.holdTime = index; break;
     case Action::BatteryDisplay: prefs_.batteryDisplay = index; break;
     case Action::RunProfile: prefs_.scope.runMode = index; break;

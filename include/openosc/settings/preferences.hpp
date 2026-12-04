@@ -12,6 +12,7 @@
 #include "openosc/settings/tooltips.hpp"
 #include "openosc/settings/bode_preferences.hpp"
 #include "openosc/settings/menu_contrast.hpp"
+#include "openosc/settings/color_themes.hpp"
 #include <cstdint>
 
 namespace openosc {
@@ -62,10 +63,16 @@ struct Preferences {
     // Settings > Display > Adjustment pop-ups (GitHub #395): a value pop-up on the Scope view while a setting
     // changes; false (older files) shows none. In the padding after generatorReference.
     bool scopeAdjustmentPopups = false;
-    // Wireless Module power as the user left it (Settings > Wireless Module > Power): 1 wakes the module
-    // at startup, which then restores its own Wi-Fi and Bluetooth choices. 0 (older files): off.
-    // The last byte of padding before generatorStartup.
-    uint8_t wirelessPower = 0;
+    // The fork's settings, in the last byte of padding before generatorStartup (the struct must not grow):
+    // bit 0, the Wireless Module's power as the user left it (Settings > Wireless Module > Power; on: the
+    // instrument wakes the module at start-up, which restores its own Wi-Fi and Bluetooth choices);
+    // bits 1..4, Settings > Display > Appearance > Colour theme (ColorThemes; 0 the theme's own colours).
+    // Zero (older files): off, own colours.
+    uint8_t forkSettings = 0;
+    bool wirelessPower() const { return forkSettings & 1u; }
+    void wirelessPower(bool on) { forkSettings = uint8_t((forkSettings & ~1u) | (on ? 1u : 0u)); }
+    unsigned colorTheme() const { return forkSettings >> 1; }
+    void colorTheme(unsigned index) { forkSettings = uint8_t((forkSettings & 1u) | (index << 1)); }
     // Startup output (GeneratorStartup): 0 off after power-up, 1 restore the last confirmed state;
     // generatorLastOutput is that state (1 on).
     uint32_t generatorStartup = 0, generatorLastOutput = 0;
@@ -82,7 +89,7 @@ struct Preferences {
         return brightness >= 10 && brightness <= 100 && mode < InstrumentModeCount && timebaseNs >= 10 &&
                timebaseNs <= 20000000000ULL && scope::VoltageRanges::contains(millivolts[0]) &&
                scope::VoltageRanges::contains(millivolts[1]) && meterFunction < MeterFunctionCount &&
-               theme <= ThemeMode::Builtin && showFps <= 2 && Tooltips::valid(tooltipsHidden) && batteryDisplay < 3 && power::BatteryGauge::trimValid(batteryGainPermille, batteryOffsetMv) && panReverse < 2 && clockIndicator <= 1 && swapChannels <= 1 && wirelessPower <= 1 && unsigned(menuContrast) < MenuContrastCount && language < i18n::LanguageCount && holdTime < 3 && usbController < UsbControllerCount && bode.valid() &&
+               theme <= ThemeMode::Builtin && showFps <= 2 && Tooltips::valid(tooltipsHidden) && batteryDisplay < 3 && power::BatteryGauge::trimValid(batteryGainPermille, batteryOffsetMv) && panReverse < 2 && clockIndicator <= 1 && swapChannels <= 1 && ColorThemes::valid(colorTheme()) && unsigned(menuContrast) < MenuContrastCount && language < i18n::LanguageCount && holdTime < 3 && usbController < UsbControllerCount && bode.valid() &&
                generatorShape < generator::ShapeCount && generator::ArbitraryLimits::rate(generatorArbitraryRate) &&
                generatorMillihertz >= generator::Capabilities::MinimumMillihertz &&
                generatorMillihertz <= generator::Capabilities::maximumMillihertz(generator::Shape(generatorShape),generator::Level(generatorLevel)) &&

@@ -157,6 +157,7 @@ private:
 #if defined(__arm__)
     void openCompanion();
     void companionKeys(uint32_t keys, uint32_t now);
+    void showCompanion(); // The Wireless Module panel's page on show: rows, keyboard or Connect phone.
     void serviceCompanion(uint32_t now, scpi::Engine &engine);
 #endif
     ui::CalibrationDraft calibrationDraft_;

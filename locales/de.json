@@ -6,6 +6,8 @@
     "english": "German"
   },
   "strings": {
+    "fork_colour_theme": "Farbschema",
+    "fork_connect_phone": "Telefon verbinden",
     "back": "Zurück",
     "on": "Ein",
     "off": "Aus",
