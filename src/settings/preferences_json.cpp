@@ -73,6 +73,12 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         if (!indicators["scope_adjustment_popups"].is<bool>()) return false;
         candidate.scopeAdjustmentPopups = indicators["scope_adjustment_popups"].as<bool>();
     }
+    // GitHub #418: absent in files from before the DMM had its own choice, where the Scope's covered both.
+    candidate.meterAdjustmentPopups = candidate.scopeAdjustmentPopups;
+    if (indicators.containsKey("dmm_adjustment_popups")) {
+        if (!indicators["dmm_adjustment_popups"].is<bool>()) return false;
+        candidate.meterAdjustmentPopups = indicators["dmm_adjustment_popups"].as<bool>();
+    }
     {
         const auto power = root["power"].as<JsonObjectConst>();
         if (power.containsKey("wireless_module")) { // Absent in older files: off.
@@ -290,6 +296,9 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["display"]["clock_indicator"] = values.clockIndicator == 1;
     document["display"]["swap_channels"] = values.swapChannels == 1;
     if (values.scopeAdjustmentPopups) document["display"]["scope_adjustment_popups"] = true; // Off: as older files.
+    // Both off: as older files. Written beside the Scope's key (which older files read as both screens).
+    if (values.scopeAdjustmentPopups || values.meterAdjustmentPopups)
+        document["display"]["dmm_adjustment_popups"] = values.meterAdjustmentPopups;
     if (values.colorTheme()) document["display"]["color_theme"] = ColorThemes::key(values.colorTheme()); // Own colours: as older files.
     document["hold_ms"] = values.holdMs();
     document["display"]["battery"] = batteryDisplays[values.batteryDisplay];

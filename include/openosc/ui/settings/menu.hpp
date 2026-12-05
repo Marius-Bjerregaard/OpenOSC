@@ -25,7 +25,8 @@ enum class SettingsAction : uint8_t {
     AutoOffset, // Settings > Display > Scope shortcuts > AUTO vertical offset (GitHub #348): Auto or Keep 0 V.
     GeneratorReference, // Settings > Device > Power > 1 kHz reference (GitHub #362): the automatic probe-compensation square.
     Language, // Settings > Language: the user interface's language (i18n), in each language's own name.
-    ScopeAdjustmentPopups, // Settings > Display > Adjustment pop-ups (GitHub #395): Off or On.
+    AdjustmentPopups, // Settings > Display > Adjustment pop-ups (GitHub #395, #418): Off, DMM, Scope or Both.
+    MeasureInterleave, // Scope calibration > Interleave offset > Start measurement (ZT706S, GitHub #405).
     ColorTheme // Settings > Display > Appearance > Colour theme (fork): the theme's own colours or a palette.
 };
 struct SettingsEntry {

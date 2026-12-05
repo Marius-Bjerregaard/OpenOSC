@@ -60,10 +60,25 @@ struct Preferences {
     uint32_t generatorLevel = 0, generatorMinimumCode = 1000, generatorMaximumCode = 3000;
     uint8_t generatorSquareDrive = 0; // generator::SquareDrive (ZT703S Dedicated square): 0 factory, 1 PWM.
     bool generatorReference = true; // Automatic 1 kHz while the Scope is active and the user's output is off.
-    // Settings > Display > Adjustment pop-ups (GitHub #395): a value pop-up on the Scope view while a setting
-    // changes; false (older files) shows none. In the padding after generatorReference.
-    bool scopeAdjustmentPopups = false;
-    // The fork's settings, in the last byte of padding before generatorStartup (the struct must not grow):
+    // Settings > Display > Adjustment pop-ups (GitHub #395, #418): Off, DMM, Scope or Both. Scope: a value
+    // pop-up on the Scope view while a setting changes; DMM: the function the DMM settles on after F1-F4.
+    // Absent from older files: none; their On (the Scope's key alone) covers both screens (PreferencesJson).
+    // In the padding after generatorReference.
+    bool scopeAdjustmentPopups = false, meterAdjustmentPopups = false;
+    // Startup output (GeneratorStartup): 0 off after power-up, 1 restore the last confirmed state;
+    // generatorLastOutput is that state (1 on).
+    uint32_t generatorStartup = 0, generatorLastOutput = 0;
+    GeneratorArrangement generatorArrangement; // The main GEN screen's blocks (default: frequency, preview, buttons).
+    // Settings > Display > Swap CH1/CH2: 1 shows input CH1 as the on-screen CH2 and CH2 as CH1 in the
+    // Scope view (plot::ChannelView); 0 (older files) as wired. In the padding after the 3-byte arrangement.
+    uint8_t swapChannels = 0;
+    uint32_t generatorAmplitudeMillivolts = 3000; // ZT706S module; ZT703S keeps level/codes.
+    ScopePreferences scope;
+    MeterPreferences meter;
+    IdleSettings idle;
+    // The fork's settings, one byte after upstream's members. Upstream fills every padding byte of its own
+    // (GitHub #418 took the one this byte had), so the fork's byte goes last and the struct is 8 bytes
+    // larger than upstream's:
     // bit 0, the Wireless Module's power as the user left it (Settings > Wireless Module > Power; on: the
     // instrument wakes the module at start-up, which restores its own Wi-Fi and Bluetooth choices);
     // bits 1..4, Settings > Display > Appearance > Colour theme (ColorThemes; 0 the theme's own colours).
@@ -76,17 +91,6 @@ struct Preferences {
     // Wi-Fi and Bluetooth SCPI sessions may upload and install firmware, as USB sessions may.
     bool wirelessUpdate() const { return forkSettings & 32u; }
     void wirelessUpdate(bool on) { forkSettings = uint8_t((forkSettings & ~32u) | (on ? 32u : 0u)); }
-    // Startup output (GeneratorStartup): 0 off after power-up, 1 restore the last confirmed state;
-    // generatorLastOutput is that state (1 on).
-    uint32_t generatorStartup = 0, generatorLastOutput = 0;
-    GeneratorArrangement generatorArrangement; // The main GEN screen's blocks (default: frequency, preview, buttons).
-    // Settings > Display > Swap CH1/CH2: 1 shows input CH1 as the on-screen CH2 and CH2 as CH1 in the
-    // Scope view (plot::ChannelView); 0 (older files) as wired. In the padding after the 3-byte arrangement.
-    uint8_t swapChannels = 0;
-    uint32_t generatorAmplitudeMillivolts = 3000; // ZT706S module; ZT703S keeps level/codes.
-    ScopePreferences scope;
-    MeterPreferences meter;
-    IdleSettings idle;
     bool valid() const {
         scope::SamplePlan sampling;
         return brightness >= 10 && brightness <= 100 && mode < InstrumentModeCount && timebaseNs >= 10 &&
@@ -109,6 +113,7 @@ struct Preferences {
 };
 #if defined(__arm__)
 // Several stacks hold a Preferences (the load's candidate and its parse's, the defaults): it must not grow.
-static_assert(sizeof(Preferences) <= 632, "Preferences grew: it sits on the stack");
+// 632 upstream; the fork's byte and its alignment add 8.
+static_assert(sizeof(Preferences) <= 640, "Preferences grew: it sits on the stack");
 #endif
 } // namespace openosc
