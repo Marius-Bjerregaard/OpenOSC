@@ -204,6 +204,43 @@ void test_inverted_line() {
     TEST_ASSERT_EQUAL_HEX16(0, e.flags & (ErrorFlags | Ambiguous));
 }
 
+// Autobaud (BaudValidator): the hint says how many rates decoded cleanly, so a search with no sure
+// rate can tell the user why (DecodeJob::BaudSearch::Miss): none in this format, or more than one.
+BaudHint validate(const Line &line, const CharacterFormat &format) {
+    static BaudValidator validator;
+    TEST_ASSERT_TRUE(validator.begin(uint64_t(PointsPerBit) << 16, format, false, Fs));
+    const auto t = line.transitions();
+    validator.feed(t.data(), unsigned(t.size()));
+    validator.finish(uint32_t(line.levels.size()));
+    return validator.result();
+}
+Line characters(std::initializer_list<uint8_t> values) {
+    Line line;
+    line.hold(1, 30);
+    for (uint8_t v : values) { line.character(v, 8, -1, 1); line.hold(1, 2); }
+    line.hold(1, 30);
+    return line;
+}
+void test_autobaud_confirms_one_clean_rate() {
+    const auto hint = validate(characters({0x55, 0xA3, 0x4E, 0x0F, 0x71, 0x2C}), CharacterFormat{});
+    TEST_ASSERT_TRUE(hint.confirmed);
+    TEST_ASSERT_EQUAL_UINT8(1, hint.passing);
+    TEST_ASSERT_EQUAL_UINT32(100000, hint.baud);
+}
+void test_autobaud_wrong_format_passes_no_rate() {
+    // 8N1 characters of an even count of ones read as 8E1: the stop bit is taken for a wrong parity.
+    CharacterFormat even;
+    even.parity = Parity::Even;
+    const auto hint = validate(characters({0x55, 0x33, 0x0F, 0x3C, 0x5A, 0x66}), even);
+    TEST_ASSERT_FALSE(hint.confirmed);
+    TEST_ASSERT_EQUAL_UINT8(0, hint.passing);
+}
+void test_autobaud_estimator_needs_several_edges() {
+    BaudEstimator estimator;
+    const auto t = characters({0xFE}).transitions(); // Two edges: one interval, not eight.
+    estimator.feed(t.data(), unsigned(t.size()));
+    TEST_ASSERT_EQUAL_UINT64(0, estimator.pointsQ16());
+}
 void test_invalid_configuration_is_refused() {
     UartDecoder decoder;
     UartOptions o = options8N1();
@@ -225,5 +262,8 @@ int main() {
     RUN_TEST(test_line_held_at_space_is_a_break);
     RUN_TEST(test_inverted_line);
     RUN_TEST(test_invalid_configuration_is_refused);
+    RUN_TEST(test_autobaud_confirms_one_clean_rate);
+    RUN_TEST(test_autobaud_wrong_format_passes_no_rate);
+    RUN_TEST(test_autobaud_estimator_needs_several_edges);
     return UNITY_END();
 }

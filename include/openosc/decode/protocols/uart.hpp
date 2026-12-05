@@ -132,6 +132,7 @@ private:
 struct BaudHint {
     uint32_t baud = 0;             // Of the best lane (0: none decoded anything).
     uint16_t valid = 0, invalid = 0;
+    uint8_t passing = 0;           // The rates that decoded cleanly: 2 or more is a harmonic, unsure.
     bool confirmed = false;        // Only then may the UI offer it (as a hint).
 };
 class BaudValidator {

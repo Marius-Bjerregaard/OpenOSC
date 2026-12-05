@@ -452,6 +452,7 @@ private:
     void baudAction(uint32_t now);                         // Detect baud: search the held record, or apply its hint.
     bool baudHintReady() const;                            // A confirmed hint for the settings in force.
     void baudHintText(char *out, size_t capacity) const;
+    void baudSearchOutcome(uint32_t now);                  // A search that ended without a sure rate: why, once.
     void applyDecoder(const decoding::Settings &settings, uint32_t now); // Saved, the job and the view follow.
     // DECode: settings from a host (GitHub #217): applyDecoder, and an open decoder panel shows them.
     bool remoteDecoder(const decoding::Settings &settings, uint32_t now);
@@ -476,6 +477,7 @@ private:
     ui::DecoderProperties decoderEditor_;
     uint16_t decoderRow_ = 0, decoderLine_ = 0; // The selected event; Detail's first line shown.
     bool decoderDetail_ = false;                  // MENU on a row: its Detail.
+    bool baudSearchWatched_ = false;              // Detect baud started: its outcome is told once (showDecoder).
     decoding::RecordRate decoderRate_;
     void scopeEditorKeys(uint32_t keys, uint32_t now);
     void measurementKeys(uint32_t keys, uint32_t now);

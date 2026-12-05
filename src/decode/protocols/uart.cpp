@@ -272,7 +272,7 @@ BaudHint BaudValidator::result() const {
     BaudHint hint;
     if (best < 0) return hint;
     const Lane &lane = lanes_[best];
-    hint.valid = lane.valid; hint.invalid = lane.invalid;
+    hint.valid = lane.valid; hint.invalid = lane.invalid; hint.passing = uint8_t(passing);
     hint.baud = uint32_t(((uint64_t(fs_.numerator) << 16) + lane.clock.pointsQ16 / 2) / lane.clock.pointsQ16 / fs_.denominator);
     hint.confirmed = bestPass && passing == 1; // Two rates both decoding cleanly: a harmonic, unsure.
     return hint;
