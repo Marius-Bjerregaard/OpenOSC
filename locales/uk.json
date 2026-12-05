@@ -6,6 +6,7 @@
         "english": "Ukrainian"
     },
     "strings": {
+        "fork_forget_network": "Забути мережу",
         "fork_colour_theme": "Колірна тема",
         "fork_connect_phone": "Підключити телефон",
         "fork_wireless_update": "Оновлення по радіо",

@@ -50,10 +50,11 @@ void LocalName::scpi(uint16_t port) {
     else ESP_LOGW("local_name", "Cannot advertise SCPI");
 }
 
-void LocalName::stop() {
-    if (!running_) return;
-    mdns_free();
+bool LocalName::stop() {
+    if (!running_) return false;
+    mdns_free(); // Sends the goodbyes for the services and the host name.
     running_ = false;
     scpiPort_ = 0;
+    return true;
 }
 }

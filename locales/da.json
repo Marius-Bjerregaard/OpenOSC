@@ -6,6 +6,7 @@
         "english": "Danish"
     },
     "strings": {
+        "fork_forget_network": "Glem netværk",
         "fork_colour_theme": "Farvetema",
         "fork_connect_phone": "Forbind telefon",
         "fork_wireless_update": "Trådløs opdatering",

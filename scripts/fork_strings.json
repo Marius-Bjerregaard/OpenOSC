@@ -28,5 +28,15 @@
         "uk": "Оновлення по радіо",
         "fr": "Mise à jour sans fil",
         "da": "Trådløs opdatering"
+    },
+    "fork_forget_network": {
+        "en": "Forget network",
+        "de": "Netzwerk vergessen",
+        "zh-CN": "删除网络",
+        "ru": "Забыть сеть",
+        "es": "Olvidar red",
+        "uk": "Забути мережу",
+        "fr": "Oublier le réseau",
+        "da": "Glem netværk"
     }
 }

@@ -6,6 +6,7 @@
     "english": "German"
   },
   "strings": {
+    "fork_forget_network": "Netzwerk vergessen",
     "fork_colour_theme": "Farbschema",
     "fork_connect_phone": "Telefon verbinden",
     "fork_wireless_update": "Funk-Update",

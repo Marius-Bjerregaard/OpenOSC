@@ -29,7 +29,8 @@ The details an app needs are in [ble-wifi-setup.md](ble-wifi-setup.md).
 - **Status bar**: a Wi-Fi or Bluetooth icon while the module's radio is on (in the USB icon's place;
   USB wins while a host is connected), and one notice with the address or the Bluetooth PIN when the
   module comes up.
-- **Wireless Module menu**: Connect phone shows a QR code (joins the module's access point, or opens
+- **Wireless Module menu**: Forget network forgets the Wi-Fi network in use and turns Wi-Fi off (the
+  app can list and forget the others). Connect phone shows a QR code (joins the module's access point, or opens
   the web admin in Station mode), the Wi-Fi password is typed on an on-screen keyboard (arrows move,
   MENU adds, F1 layer, F2 delete, F3 connect, F4 back), and Wireless update.
 - **Colour themes**: Settings > Display > Appearance > Colour theme recolours the theme in force in

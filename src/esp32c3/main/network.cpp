@@ -11,6 +11,8 @@
 #include "wifi_settings.hpp"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_random.h"
 #include "sdkconfig.h"
 #include "lwip/netif.h"
@@ -22,6 +24,7 @@ namespace {
 constexpr uint32_t ValidEpoch = 1704067200; // 2024-01-01 UTC.
 constexpr uint16_t ScpiPort = 5025, SwdPort = 4441;
 constexpr uint32_t StationRetryMs = 2000, StationRetryMaxMs = 16000;
+constexpr uint32_t GoodbyeMs = 150; // An access point holds multicast frames for its next beacon.
 void release(int &fd) { if (fd >= 0) { close(fd); fd = -1; } }
 int bound(int type, uint16_t port) {
     int fd = socket(AF_INET, type, 0);
@@ -124,11 +127,14 @@ void Network::closeTcp() {
 void Network::wifiOff() {
     webScpi_.stop();
     setScpiLowLatency(false);
-    localName_.stop();
+    const bool announced = localName_.stop();
     closeTcp();
     release(dns_);
     dnsOffered_ = false;
     if (sntp_) { esp_netif_sntp_deinit(); sntp_ = false; }
+    // Time for the mDNS goodbyes to leave before the radio stops: a host that browsed for the module
+    // (Bonjour) then drops it at once and does not keep offering an address that is gone.
+    if (up_ && announced) vTaskDelay(pdMS_TO_TICKS(GoodbyeMs));
     if (up_) esp_wifi_stop();
     up_ = scanning_ = false;
     joiningUntil_ = 0;

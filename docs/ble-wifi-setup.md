@@ -11,6 +11,7 @@ Everything here is on top of upstream OpenOSC; SCPI itself is in [SCPI_DESKTOP.m
 - The module remembers the Wi-Fi mode (Off, Access point, Station) and the Bluetooth state chosen last,
   from the instrument menu, the web admin or the setup service below.
 - The module keeps up to 5 Wi-Fi networks. Joining a network saves it; the newest replaces the oldest.
+  Forget network in the instrument's Wireless Module menu forgets the one in use, as opcode `0x04` does.
 - At wake, Wi-Fi comes first. In Station mode the module scans for a few seconds and joins the
   strongest saved network in range.
   - With Bluetooth chosen too: Bluetooth stays off while Wi-Fi connects. If no saved network is in range,
@@ -106,6 +107,13 @@ with the instance name `OpenOSC-XXXXXX` (the same as its Bluetooth name):
 
 An iOS app lists `_scpi-raw._tcp` under `NSBonjourServices` in Info.plist and gives a reason in
 `NSLocalNetworkUsageDescription`.
+
+The module withdraws both services when its Wi-Fi is turned off. It cannot when the instrument loses
+power, and a host keeps an announcement it heard for a while. So an app treats a browsed service as a
+hint: it connects with a short timeout and falls back to Bluetooth.
+
+All wireless clients and USB CDC share one SCPI session. An app keeps one connection, sends one command
+at a time and waits for its reply.
 
 ## Identifying the fork
 

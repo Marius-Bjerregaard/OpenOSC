@@ -1,3 +1,4 @@
+#include "openosc/companion/protocol.hpp"
 #include "openosc/companion/device_info.hpp"
 #include "openosc/companion/known_networks.hpp"
 #include "openosc/companion/startup.hpp"
@@ -274,6 +275,14 @@ void test_device_info_refuses_bad_frames() {
     TEST_ASSERT_FALSE(DeviceInfo::decode(wire, DeviceInfo::Head + DeviceInfo::FirmwareBytes + 1, info));
 }
 
+void test_fork_commands_keep_clear_of_upstreams_numbers() {
+    // On the wire between instrument and module: upstream appends its commands after Stream, the fork's
+    // start at 0xE0. These numbers are in installed modules.
+    TEST_ASSERT_EQUAL_HEX8(0xE0, uint8_t(openosc::companion::Command::DeviceInfo));
+    TEST_ASSERT_EQUAL_HEX8(0xE1, uint8_t(openosc::companion::Command::Forget));
+    TEST_ASSERT_TRUE(uint8_t(openosc::companion::Command::Stream) < 0xE0);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_known_networks_keep_the_most_recent_first);
@@ -299,5 +308,6 @@ int main() {
     RUN_TEST(test_wifi_setup_state_follows_the_mode);
     RUN_TEST(test_device_info_round_trip);
     RUN_TEST(test_device_info_refuses_bad_frames);
+    RUN_TEST(test_fork_commands_keep_clear_of_upstreams_numbers);
     return UNITY_END();
 }

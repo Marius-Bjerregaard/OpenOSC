@@ -476,6 +476,10 @@ private:
             if (ok) bluetooth_.deviceInfo(info);
             break;
         }
+        case Command::Forget: // From the instrument's menu: Bluetooth takes over at once when it was chosen.
+            ok = r.size == 0 && !portal_.updating() && forgetNetwork(nullptr, now);
+            if (ok && network_.mode() == Mode::Off && network_.preference().ble) enableBluetooth();
+            break;
         case Command::Tcp: ok = r.size == 1 && r.data[0] < 2 && network_.setTcp(r.data[0]); break;
         case Command::Idle: ok = r.size == 1 && network_.setIdle(r.data[0]); break;
         case Command::WifiPower: ok = r.size == 1 && network_.setWifiPower(r.data[0]); break;
@@ -536,6 +540,18 @@ private:
         if (mode == Mode::Off && network_.preference().ble) enableBluetooth();
     }
     void enableBluetooth() { bluetooth_.enable(true, network_.name(), network_.passkey()); }
+    // Forgets the network in use (no name) or a saved one. Wi-Fi is off when it was the one in use: other
+    // saved networks stay for the next wake; with none left, Wi-Fi is off for good.
+    bool forgetNetwork(const char *ssid, uint32_t now) {
+        const bool wasStation = network_.mode() == Mode::Station;
+        if (!network_.forget(ssid, now)) return false;
+        if (wasStation && network_.mode() != Mode::Station) {
+            wifiJoinPending_ = false;
+            if (!network_.hasKnown()) wifiChosen(Mode::Off, now);
+            else startup_.userChose();
+        }
+        return true;
+    }
 
     // Wi-Fi setup over Bluetooth (docs/ble-wifi-setup.md). True when a request arrived (user activity).
     bool serviceWifiSetup(uint32_t now) {
@@ -559,19 +575,10 @@ private:
                 break;
             case Kind::Status: sendWifiStatus(); break;
             case Kind::Saved: wifiSavedSending_ = 0; break;
-            case Kind::Forget: {
-                const bool wasStation = network_.mode() == Mode::Station;
-                if (network_.forget(request.ssid, now)) {
-                    if (wasStation && network_.mode() != Mode::Station) {
-                        wifiJoinPending_ = false;
-                        // Other saved networks stay for the next wake; with none left, Wi-Fi is off for good.
-                        if (!network_.hasKnown()) wifiChosen(Mode::Off, now);
-                        else startup_.userChose();
-                    }
-                    sendWifiStatus();
-                } else sendWifiError(wifisetup::ErrorForgetFailed);
+            case Kind::Forget:
+                if (forgetNetwork(request.ssid, now)) sendWifiStatus();
+                else sendWifiError(wifisetup::ErrorForgetFailed);
                 break;
-            }
             case Kind::None: break;
             }
             std::memset(request.password, 0, sizeof request.password);

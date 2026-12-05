@@ -17,9 +17,13 @@ inline constexpr uint8_t Version = 0xC2;
 enum class Command : uint8_t {
     Hello = 1, Sleep, Status, Mode, Scan, Network, Join, Bluetooth, Tcp, Idle, Clock, Exchange, PrepareSwd, EnterSwd,
     FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream,
-    // The instrument's model, firmware and battery for the module's Bluetooth services (device_info.hpp).
-    // A module without it answers Failed, and the instrument stops sending it.
-    DeviceInfo
+    // The fork's own commands, from 0xE0 so that upstream's can keep counting. A module without one answers
+    // Failed.
+    // DeviceInfo: the instrument's model, firmware and battery for the module's Bluetooth services
+    // (device_info.hpp); the instrument stops sending it to a module that refuses it.
+    // Forget: no data. The Wi-Fi network in use (or the one kept for use) is forgotten and Wi-Fi turns off;
+    // the next saved network, if any, is the one for the next start.
+    DeviceInfo = 0xE0, Forget
 };
 // Link: request {LinkVersion, speed index}, reply {result, LinkVersion, speed index}, at the speed the
 // link runs at. A module that does not know it, or the index, answers Failed (the instrument then asks

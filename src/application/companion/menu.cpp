@@ -41,7 +41,7 @@ class CompanionRows final : public ui::PropertyList {
 public:
     // Password is the on-screen keyboard and Phone the QR page (fork): neither is a list of rows.
     enum class Page { Main, Scan, Password, Phone };
-    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Update, Idle, Sync, Utc,
+    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Forget, Tcp, Ble, BleSignal, Update, Idle, Sync, Utc,
                Network, Address, ApPassword, Pin, Development, MainCount };
     enum PasswordRow { Character, AddCharacter, DeleteCharacter, Connect, PasswordCount };
 
@@ -76,14 +76,14 @@ public:
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
         case Tcp: case Ble: case Update: return PropertyKind::Toggle;
-        case WirelessSwd: case Networks: case Sync: return PropertyKind::Action;
+        case WirelessSwd: case Networks: case Forget: case Sync: return PropertyKind::Action;
         default: return PropertyKind::Info;
         }
     }
     TextId nameId(unsigned row) const override {
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::ForkConnectPhone, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
-            T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
+            T::CompanionWifiSignal, T::CompanionFindNetworks, T::ForkForgetNetwork, T::CompanionWifiScpi, T::CompanionBluetooth,
             T::CompanionBleSignal, T::ForkWirelessUpdate, T::CompanionSleepIdle, T::CompanionSyncTime,
             T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
         static constexpr T actions[] = {T::CompanionCharacter, T::CompanionAddCharacter, T::CompanionDeleteLast, T::CompanionConnect};
@@ -309,6 +309,7 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                 accepted = link.request(Command::Scan);
                 if (accepted) { menu.page = Page::Scan; navigator_.reset(); }
             }
+            if (item == Menu::Forget) accepted = link.request(Command::Forget); // The network in use; Wi-Fi turns off.
             if (item == Menu::Sync) accepted = link.request(Command::Clock);
         } else if (menu.page == Page::Scan) {
             if (!row) accepted = link.request(Command::Scan);

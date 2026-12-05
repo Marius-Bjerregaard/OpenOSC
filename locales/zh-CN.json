@@ -6,6 +6,7 @@
         "english": "Simplified Chinese"
     },
     "strings": {
+        "fork_forget_network": "删除网络",
         "fork_colour_theme": "颜色主题",
         "fork_connect_phone": "连接手机",
         "fork_wireless_update": "无线更新",
