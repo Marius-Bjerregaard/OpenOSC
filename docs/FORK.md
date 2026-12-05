@@ -2,7 +2,8 @@
 
 OpenOSC for a ZOYI ZT703S with the ESP32-C3 Wireless Module, with changes that make the module
 practical with a phone app. Upstream is [bve/OpenOSC](https://github.com/bve/OpenOSC); its README and
-documents still apply. The fork lives on the branch `marius-features`.
+documents still apply. The fork's work is on the branch `main`; `upstream` is the copy of upstream's
+`main` from when the fork was made.
 
 The changes are covered by host tests and built by GitHub Actions. They have not all been tried on an
 instrument yet: please report what misbehaves.
@@ -39,7 +40,7 @@ The details an app needs are in [ble-wifi-setup.md](ble-wifi-setup.md).
 
 ## Installing
 
-Each push to `marius-features` builds a release named `v<version>-m<build>`:
+Each push to `main` builds a release named `v<version>-m<build>`:
 
 | File | Use |
 | --- | --- |
@@ -53,8 +54,8 @@ in its firmware. An instrument and a module of different builds still talk to ea
 
 ## Keeping up with upstream
 
-`.github/workflows/fork-sync.yml` merges `bve/OpenOSC` `main` into `marius-features` every night and
-starts a build. It needs `marius-features` as the repository's default branch (Settings > Branches).
+`.github/workflows/fork-sync.yml` merges `bve/OpenOSC` `main` into this fork's `main` every night and
+starts a build. `main` must be the repository's default branch (Settings > General > Default branch).
 After the merge it runs `scripts/fork_locale.py`, which puts Danish back into the language list and
 drops Danish strings upstream removed or changed (they show in English until translated again), and
 regenerates the translation tables and fonts. Other conflicts stop the merge and open an issue.

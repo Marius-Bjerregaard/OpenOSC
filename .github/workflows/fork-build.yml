@@ -4,7 +4,7 @@ name: Fork build
 # it is (it runs for bve/OpenOSC only), so merges from upstream do not touch this file.
 on:
   push:
-    branches: [marius-features]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -106,9 +106,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Each build of marius-features that passes its tests becomes a release, tagged v<VERSION>-m<run number>.
+  # Each build of the fork's main that passes its tests becomes a release, tagged v<VERSION>-m<run number>.
   release:
-    if: github.repository != 'bve/OpenOSC' && github.ref == 'refs/heads/marius-features'
+    if: github.repository != 'bve/OpenOSC' && github.ref == 'refs/heads/main'
     needs: [tests, build]
     runs-on: ubuntu-24.04
     permissions:
