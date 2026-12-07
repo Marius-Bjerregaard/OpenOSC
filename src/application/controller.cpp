@@ -21,6 +21,7 @@
 #include "openosc/application/scpi_backend.hpp"
 #include "openosc/application/power_hold.hpp"
 #include "openosc/usb/instrument_usb.hpp"
+#include "openosc/companion/link.hpp"
 #ifdef OPENOSC_DIAG_MAILBOX
 #include "openosc/application/local_control.hpp"
 #endif
@@ -296,6 +297,7 @@ void ApplicationController::applyPreferences() {
     idle_.configure(prefs_.idle,Board::milliseconds());
     battery_.trim(prefs_.batteryGainPermille, prefs_.batteryOffsetMv);
     view_.tooltips(prefs_.tooltipsHidden); // Boot and Reload settings JSON (GitHub #108).
+    companion::link().zone(prefs_.utcOffsetQuarters); // Boot and Reload settings JSON: the saved time zone.
     dismissDisabledAdjustment();
     view_.menuContrast(prefs_.menuContrast); // GitHub #44: the menus drawn from now on.
     // Boot and Reload settings JSON: their buildView() draws in it. A language whose fonts are missing

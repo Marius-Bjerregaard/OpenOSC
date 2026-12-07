@@ -14,6 +14,7 @@ public:
     // Scope's and the DMM's Adjustment pop-ups (GitHub #395, #418): their slots take 48 string bytes.
     // The optional companion object uses part of the shared reserve. The layout tests check
     // combined slot and string headroom without enlarging the SRAM4 workspace.
+    // The time zone's utc_offset_minutes takes one of the free slots: the workspace has no room for another.
     static constexpr size_t DocumentSlots = 343, StringBytes = 3360, StringReserve = 136;
     static bool parse(const char* input, size_t bytes, Preferences& output);
     static size_t encode(const Preferences& values, char* output, size_t capacity,bool pretty=true);
