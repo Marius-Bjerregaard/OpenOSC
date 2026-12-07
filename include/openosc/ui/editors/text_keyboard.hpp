@@ -14,7 +14,6 @@ public:
     static constexpr unsigned Columns = 13, CharacterRows = 3, Rows = CharacterRows + 1, Capacity = 63;
 
     void begin(unsigned capacity = Capacity);
-    void clear();
     Outcome keys(uint32_t keys);
     const char *text() const { return text_; }
     unsigned length() const { return length_; }
@@ -25,7 +24,7 @@ public:
     static const char *characters(Layer layer, unsigned row); // `Columns` characters.
 
 private:
-    void type(char c);
+    Outcome type(char c);
     void moveRow(int step);
     char text_[Capacity + 1]{};
     uint8_t length_ = 0, capacity_ = Capacity, row_ = 0, column_ = 0;

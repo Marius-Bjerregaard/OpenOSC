@@ -672,7 +672,6 @@
         "msg_wireless_module": "WIRELESS MODULE",
         "msg_wi_fi_networks": "WI-FI NETWORKS",
         "msg_wi_fi_password": "WI-FI PASSWORD",
-        "msg_choose_and_add_each_character": "Choose and add each character",
         "msg_scanning": "Scanning...",
         "msg_select_a_network": "Select a network",
         "msg_disconnect_swd_debugger_before_enabling": "Disconnect SWD debugger before enabling",
@@ -1291,8 +1290,6 @@
         "companion_ap_password": "AP password",
         "companion_ble_pin": "BLE PIN",
         "companion_development": "Development Mode",
-        "companion_character": "Character",
-        "companion_add_character": "Add character",
         "companion_delete_last": "Delete last",
         "companion_connect": "Connect",
         "companion_space": "Space",
@@ -1315,7 +1312,6 @@
                 "signal"
             ]
         },
-        "companion_characters": "{count} chars",
         "companion_starting": "Starting",
         "companion_stopping": "Stopping",
         "companion_no_reply": "No reply",

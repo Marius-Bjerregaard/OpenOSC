@@ -67,7 +67,7 @@ void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::
     menuFrame(title, true);
     auto *name = label(menu_, target, 10, 28);
     lv_obj_set_size(name, 284, 16);
-    lv_obj_set_style_text_font(name, font(12), 0);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_color(name, lv_color_hex(menuPalette_.secondary), 0);
     auto frame = [this](int x, int y, int w, int h, uint32_t color, int border) {
         auto *box = lv_obj_create(menu_);
@@ -79,30 +79,32 @@ void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::
     };
     // The field: each character hidden but the last, the tail of a long one, and the cursor.
     frame(10, 46, 284, 24, menuPalette_.frame, 1);
+    constexpr int FieldLeft = 16, CountLeft = 238, FieldWidth = CountLeft - FieldLeft - 4;
+    const int glyphWidth = lv_font_get_glyph_width(&openosc_mono_14, 'M', 0);
     char shown[34], count[12];
-    const unsigned length = keys.length(), first = length > 28 ? length - 28 : 0;
+    const unsigned visible = std::min<unsigned>(sizeof shown - 2, FieldWidth / glyphWidth - 1); // One cell for the cursor.
+    const unsigned length = keys.length(), first = length > visible ? length - visible : 0;
     unsigned n = 0;
     for (unsigned i = first; i < length; ++i) shown[n++] = i + 1 == length ? keys.text()[i] : '*';
     shown[n++] = '_';
     shown[n] = 0;
-    auto *field = label(menu_, shown, 16, 50);
+    auto *field = label(menu_, shown, FieldLeft, 50);
+    lv_obj_set_width(field, FieldWidth);
     lv_obj_set_style_text_font(field, &openosc_mono_14, 0);
     std::snprintf(count, sizeof count, "%u/%u", length, keys.capacity());
-    auto *counter = label(menu_, count, 238, 52);
+    auto *counter = label(menu_, count, CountLeft, 52);
     lv_obj_set_size(counter, 52, 16);
     lv_obj_set_style_text_font(counter, font(12), 0);
     lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_color(counter, lv_color_hex(menuPalette_.secondary), 0);
-    constexpr int Top = 78, Pitch = 24, Space = 13;
+    constexpr int Top = 78, Pitch = 24, KeyLeft = 22, Space = 13;
     for (unsigned row = 0; row < K::CharacterRows; ++row) {
-        auto *line = label(menu_, K::characters(keys.layer(), row), 22, Top + int(row) * Pitch + 3);
+        auto *line = label(menu_, K::characters(keys.layer(), row), KeyLeft, Top + int(row) * Pitch + 3);
         lv_obj_set_style_text_font(line, &openosc_mono_14, 0);
         lv_obj_set_style_text_letter_space(line, Space, 0);
         if (keys.row() != row) continue;
-        lv_obj_update_layout(line);
-        lv_point_t position;
-        lv_label_get_letter_pos(line, keys.column(), &position);
-        frame(22 + position.x - 6, Top + int(row) * Pitch, 20, 22, menuPalette_.accent, 2);
+        const int x = KeyLeft + int(keys.column()) * (glyphWidth + Space) - 6;
+        frame(x, Top + int(row) * Pitch, 20, 22, menuPalette_.accent, 2);
     }
     // The actions under them, each a key of its own.
     static constexpr int widths[K::ActionCount] = {44, 44, 74, 44, 74};

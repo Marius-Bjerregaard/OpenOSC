@@ -4,7 +4,7 @@
 
 namespace openosc::ui {
 const char *TextKeyboard::characters(Layer layer, unsigned row) {
-    // The digits and "-_." keep their places in every layer; the symbols layer holds the other 26 marks.
+    // All layers keep the digits in place. The letters and symbols together cover ASCII punctuation.
     static constexpr const char *rows[3][CharacterRows] = {
         {"abcdefghijklm", "nopqrstuvwxyz", "1234567890-_."},
         {"ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "1234567890-_."},
@@ -14,18 +14,15 @@ const char *TextKeyboard::characters(Layer layer, unsigned row) {
 }
 void TextKeyboard::begin(unsigned capacity) {
     capacity_ = uint8_t(capacity < Capacity ? capacity : Capacity);
-    clear();
-    row_ = column_ = 0;
+    std::memset(text_, 0, sizeof text_);
+    length_ = row_ = column_ = 0;
     layer_ = Layer::Lower;
 }
-void TextKeyboard::clear() {
-    std::memset(text_, 0, sizeof text_);
-    length_ = 0;
-}
-void TextKeyboard::type(char c) {
-    if (length_ >= capacity_) return;
+TextKeyboard::Outcome TextKeyboard::type(char c) {
+    if (length_ >= capacity_) return Outcome::None;
     text_[length_++] = c;
     text_[length_] = 0;
+    return Outcome::Changed;
 }
 // Between a character row and the actions the frame keeps its place across the screen.
 void TextKeyboard::moveRow(int step) {
@@ -35,21 +32,31 @@ void TextKeyboard::moveRow(int step) {
     row_ = uint8_t(next);
 }
 TextKeyboard::Outcome TextKeyboard::keys(uint32_t keys) {
-    const unsigned width = row_ == CharacterRows ? unsigned(ActionCount) : Columns;
     if (keys & Keypad::F4) return Outcome::Back;
-    if (keys & Keypad::F1) { layer_ = layer_ == Layer::Upper ? Layer::Lower : Layer::Upper; return Outcome::Changed; }
-    if (keys & Keypad::F2) { layer_ = layer_ == Layer::Symbols ? Layer::Lower : Layer::Symbols; return Outcome::Changed; }
-    if (keys & Keypad::F3) { if (length_) text_[--length_] = 0; return Outcome::Changed; }
-    if (keys & Keypad::Menu) {
-        if (row_ < CharacterRows) { type(characters(layer_, row_)[column_]); return Outcome::Changed; }
-        switch (Action(column_)) {
-        case Shift: return this->keys(Keypad::F1);
-        case Symbols: return this->keys(Keypad::F2);
-        case Space: type(' '); return Outcome::Changed;
-        case Delete: return this->keys(Keypad::F3);
-        default: return Outcome::Done;
-        }
+    Action action = ActionCount;
+    if (keys & Keypad::F1) action = Shift;
+    else if (keys & Keypad::F2) action = Symbols;
+    else if (keys & Keypad::F3) action = Delete;
+    else if (keys & Keypad::Menu) {
+        if (row_ < CharacterRows) return type(characters(layer_, row_)[column_]);
+        action = Action(column_);
     }
+    switch (action) {
+    case Shift:
+        layer_ = layer_ == Layer::Upper ? Layer::Lower : Layer::Upper;
+        return Outcome::Changed;
+    case Symbols:
+        layer_ = layer_ == Layer::Symbols ? Layer::Lower : Layer::Symbols;
+        return Outcome::Changed;
+    case Space: return type(' ');
+    case Delete:
+        if (!length_) return Outcome::None;
+        text_[--length_] = 0;
+        return Outcome::Changed;
+    case Done: return Outcome::Done;
+    case ActionCount: break;
+    }
+    const unsigned width = row_ == CharacterRows ? unsigned(ActionCount) : Columns;
     if (keys & Keypad::Up) moveRow(-1);
     else if (keys & Keypad::Down) moveRow(1);
     else if (keys & Keypad::Left) column_ = uint8_t((column_ + width - 1) % width);

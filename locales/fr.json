@@ -617,7 +617,6 @@
         "msg_wireless_module": "MODULE SANS FIL",
         "msg_wi_fi_networks": "RÉSEAUX WI-FI",
         "msg_wi_fi_password": "MOT DE PASSE WI-FI",
-        "msg_choose_and_add_each_character": "Choisir et ajouter chaque caractère",
         "msg_scanning": "Recherche...",
         "msg_select_a_network": "Choisir un réseau",
         "msg_disconnect_swd_debugger_before_enabling": "Déconnecter débogueur SWD avant activation",
@@ -1149,8 +1148,6 @@
         "companion_ap_password": "Mot de passe AP",
         "companion_ble_pin": "PIN BLE",
         "companion_development": "Mode développement",
-        "companion_character": "Caractère",
-        "companion_add_character": "Ajouter caractère",
         "companion_delete_last": "Effacer dernier",
         "companion_connect": "Connecter",
         "companion_space": "Espace",
@@ -1166,7 +1163,6 @@
         "companion_network_signal": {
             "full": "{security} {signal} dBm"
         },
-        "companion_characters": "{count} car.",
         "companion_starting": "Démarrage",
         "companion_stopping": "Arrêt",
         "companion_no_reply": "Sans réponse",

@@ -827,7 +827,6 @@
         "msg_wireless_module": "MÓDULO INALÁMBRICO",
         "msg_wi_fi_networks": "REDES WI-FI",
         "msg_wi_fi_password": "CONTRASEÑA WI-FI",
-        "msg_choose_and_add_each_character": "Elija y añada cada carácter",
         "msg_scanning": "Buscando...",
         "msg_select_a_network": "Seleccione una red",
         "msg_disconnect_swd_debugger_before_enabling": "Desconecte el depurador SWD antes de activar",
@@ -1701,11 +1700,6 @@
             "full": "Modo de desarrollo",
             "short": "Modo desarrollo"
         },
-        "companion_character": "Carácter",
-        "companion_add_character": {
-            "full": "Añadir carácter",
-            "short": "Añadir"
-        },
         "companion_delete_last": {
             "full": "Borrar el último",
             "short": "Borrar último"
@@ -1722,7 +1716,6 @@
         "companion_signal_weak": "Débil",
         "companion_signal_value": "{signal} dBm ({quality})",
         "companion_network_signal": "{security} {signal} dBm",
-        "companion_characters": "{count} caract.",
         "companion_starting": "Iniciando",
         "companion_stopping": "Deteniendo",
         "companion_no_reply": "Sin respuesta",
