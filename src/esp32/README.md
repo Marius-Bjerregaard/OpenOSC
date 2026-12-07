@@ -148,6 +148,8 @@ Remote access keeps Wi-Fi awake while the instrument is on in Station mode. It s
 - Enable **Wi-Fi SCPI**, then connect to the displayed IPv4 address on TCP port **5025**. Use a raw socket (VISA resource `TCPIP0::<address>::5025::SOCKET`) and newline-terminated commands such as `*IDN?\n`. The AP and STA modes both support this socket. Use it on a trusted network. The raw SCPI socket itself uses plain TCP.
 - Enable **Bluetooth LE** and use the **BLE PIN** on the instrument to pair. The service uses the Nordic UART Service UUIDs. The PC bridge below exposes it to the same raw SCPI clients on the local PC. ESP32-C3 and ESP32-S3 provide Bluetooth LE. [Espressif BLE guide](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32c3/api-guides/ble/overview.html)
 
+A paired computer or phone reconnects without the PIN. If you forget the module on that device, the module keeps its copy of the pairing. To pair it again, turn **Bluetooth LE** off and back on in **Settings → Wireless Module** on the instrument, then pair within one minute using the **BLE PIN**. Each Off → On in that menu allows one attempt to replace an existing pairing.
+
 If the BLE stack fails to queue notifications for five seconds, the module closes the BLE connection and releases the SCPI session. Reconnect to start a new session.
 
 ```sh

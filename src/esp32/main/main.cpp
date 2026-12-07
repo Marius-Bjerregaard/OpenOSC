@@ -461,7 +461,10 @@ private:
             ok = !portal_.updating() && network_.join(ssid, password, now);
             break;
         }
-        case Command::Bluetooth: ok = r.size == 1 && r.data[0] < 2 && bluetooth_.enable(r.data[0], network_.name(), network_.passkey()); break;
+        case Command::Bluetooth:
+            // Only turning Bluetooth on from the instrument authorizes replacing a bond.
+            ok = r.size == 1 && r.data[0] < 2 && bluetooth_.enable(r.data[0], network_.name(), network_.passkey(), true);
+            break;
         case Command::Tcp: ok = r.size == 1 && r.data[0] < 2 && network_.setTcp(r.data[0]); break;
         case Command::Idle: ok = r.size == 1 && network_.setIdle(r.data[0]); break;
         case Command::WifiPower: ok = r.size == 1 && network_.setWifiPower(r.data[0]); break;
