@@ -87,11 +87,21 @@ void Bluetooth::sampleRssi(ble_npl_event *event) {
     auto &self = *static_cast<Bluetooth *>(ble_npl_event_get_arg(event));
     const auto handle = self.handle_.load();
     if (!self.enabled() || handle == BLE_HS_CONN_HANDLE_NONE) return;
-    // Read RSSI on the NimBLE host task so a controller timeout cannot stall the GPIO link.
+    // Read RSSI on the NimBLE host task so a controller timeout cannot stall the GPIO link. Single
+    // readings swing with fading, so report the median of recent ones. Brief errors keep that level;
+    // without a valid reading for RssiValidMs, the level becomes unavailable.
     int8_t value = SignalUnavailable;
-    if (ble_gap_conn_rssi(handle, &value) || !signalValid(value)) value = SignalUnavailable;
-    self.rssi_ = value;
-    if (self.enabled()) ble_npl_callout_reset(&self.rssiTimer_, ble_npl_time_ms_to_ticks32(1000));
+    const bool valid = !ble_gap_conn_rssi(handle, &value) && signalValid(value);
+    const auto now = nowMs(); // After the call, which may have waited for a controller timeout.
+    if (!self.enabled() || self.handle_.load() != handle) return; // Ended or turned off meanwhile.
+    if (valid) {
+        self.lastRssiAt_ = now;
+        self.rssi_ = self.rssiReadings_.add(value);
+    } else if (now - self.lastRssiAt_ >= RssiValidMs) {
+        self.rssiReadings_.clear();
+        self.rssi_ = SignalUnavailable;
+    }
+    ble_npl_callout_reset(&self.rssiTimer_, ble_npl_time_ms_to_ticks32(RssiPeriodMs));
 }
 void Bluetooth::shutdown() {
     if (!initialized_) return;
@@ -184,6 +194,8 @@ int Bluetooth::event(ble_gap_event *e, void *context) {
             const auto handle = e->connect.conn_handle;
             if (!self.enabled_) { ble_gap_terminate(handle, BLE_ERR_REM_USER_CONN_TERM); break; }
             self.rssi_ = SignalUnavailable;
+            self.rssiReadings_.clear();
+            self.lastRssiAt_ = nowMs();
             self.handle_ = handle;
             if (self.rssiTimerReady_) ble_npl_callout_reset(&self.rssiTimer_, 1);
             ble_gap_conn_desc info{};

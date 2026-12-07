@@ -45,6 +45,10 @@ private:
     // Uptime second until which one repeat pairing may replace a bond; 0 when closed.
     std::atomic<uint32_t> repeatPairingUntil_{0};
     std::atomic<int8_t> rssi_{SignalUnavailable};
+    static constexpr uint32_t RssiPeriodMs = 250;
+    static constexpr uint32_t RssiValidMs = 1000; // Without a valid reading for this long, report none.
+    SignalMedian<5> rssiReadings_; // On the NimBLE host task only.
+    uint32_t lastRssiAt_ = 0;      // nowMs() of the last valid reading; on the NimBLE host task only.
     ble_npl_callout rssiTimer_{};
     uint16_t notify_ = 0;
     uint8_t address_ = 0;
