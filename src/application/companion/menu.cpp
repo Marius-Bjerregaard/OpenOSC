@@ -21,7 +21,10 @@ using companion::Link;
 using companion::Mode;
 using ui::PropertyKind;
 
-constexpr Mode WifiModes[] = {Mode::Off, Mode::AccessPoint, Mode::Station};
+// The Wi-Fi mode the module's power raises it to. Off is not a choice: the Power row is the off switch.
+// In protocol::Mode order (Station, AccessPoint), matching the label array in optionName() and the
+// values choose() sends.
+constexpr Mode WifiModes[] = {Mode::Station, Mode::AccessPoint};
 
 void signalValue(int8_t dbm, char *out, size_t size) {
     const auto quality = companion::signalQuality(dbm);
@@ -156,7 +159,8 @@ public:
     unsigned option(unsigned row) const override {
         const auto &status = link().status();
         const auto item = mainRow(row);
-        if (item == Wifi) return unsigned(std::find(std::begin(WifiModes), std::end(WifiModes), status.mode) - std::begin(WifiModes));
+        const auto wifi = std::find(std::begin(WifiModes), std::end(WifiModes), status.mode);
+        if (item == Wifi) return wifi == std::end(WifiModes) ? 0 : unsigned(wifi - std::begin(WifiModes));
         if (item == TxPower) return companion::wifiPowerIndex(status.wifiPower);
         if (item == Ble) return bool(status.flags & Flag::Ble);
         if (item == Tcp) return bool(status.flags & Flag::Tcp);
@@ -167,8 +171,8 @@ public:
     void optionName(unsigned row, unsigned index, char *out, size_t size) const override {
         const auto item = mainRow(row);
         if (item == Wifi) {
-            static constexpr TextId modes[] = {TextId::Off, TextId::CompanionStation, TextId::CompanionAccessPoint};
-            i18n::copy(out, size, index < std::size(WifiModes) ? modes[unsigned(WifiModes[index]) % 3] : TextId::Count);
+            static constexpr TextId modes[] = {TextId::CompanionStation, TextId::CompanionAccessPoint};
+            i18n::copy(out, size, index < std::size(WifiModes) ? modes[index] : TextId::Count);
         } else if (item == TxPower && index < companion::WifiPowerCount) {
             std::snprintf(out, size, "%s dBm", companion::WifiPowerLevels[index].dbm);
         } else if (item == Idle && index < options(row)) {
@@ -256,7 +260,9 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                 const bool wantOn = !link.active();
                 accepted = wantOn ? link.start() : link.stop();
                 if (accepted) {
-                    companionRestoreMode_ = 0xFF;
+                    // On: raise the module back to the saved Wi-Fi mode once the link is On (as at boot).
+                    // Off: nothing to restore; the pending restore ends.
+                    companionRestoreMode_ = wantOn ? prefs_.companionWifiMode() : 0xFF;
                     rememberCompanionPowerOn_ = wantOn;
                     if (!wantOn && prefs_.companionPower()) { prefs_.setCompanionPower(false); changed(now); }
                 }
@@ -344,7 +350,7 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     if (companionRestoreMode_ != 0xFF && state == Link::State::On && link.status().reported) {
         // An already awake module (for example after a wireless SWD install) keeps its active network.
         if (link.status().developmentEnabled || link.status().mode != Mode::Off ||
-            companionRestoreMode_ == uint8_t(Mode::Off) || link.set(Command::Mode, companionRestoreMode_))
+            link.set(Command::Mode, companionRestoreMode_))
             companionRestoreMode_ = 0xFF; // If the request slot is busy, try again on the next pass.
     }
     const auto utc = link.time(now);

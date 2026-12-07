@@ -32,11 +32,12 @@ void test_hidden_without_module() {
 }
 
 // A fitted module whose link is not On (or the development Debug state): the muted disconnected glyph,
-// whatever the last status says.
+// whatever the last status says. Power off (State::Off) hides the glyph entirely instead.
 void test_idle_unless_link_on() {
     const auto connected = status(Mode::Station, Flag::Connected);
-    for (State state : {State::Off, State::Starting, State::Stopping, State::Unavailable})
+    for (State state : {State::Starting, State::Stopping, State::Unavailable})
         expect(Wireless::Idle, state, connected);
+    expect(Wireless::Hidden, State::Off, connected);
     expect(Wireless::Connected, State::On, connected);
     expect(Wireless::Connected, State::Debug, connected);
 }
