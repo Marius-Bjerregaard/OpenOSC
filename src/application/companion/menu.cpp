@@ -3,6 +3,7 @@
 #include "openosc/i18n/text.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #include "openosc/companion/wireless_glyph.hpp"
+#include "openosc/ui/editors/text_keyboard.hpp"
 #if defined(__arm__)
 #include "openosc/application/controller.hpp"
 #include "openosc/companion/file_storage.hpp"
@@ -39,20 +40,18 @@ public:
     enum class Page { Main, Scan, Password };
     enum Row { Power, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Utc,
                Network, Address, ApPassword, Pin, Development, MainCount };
-    enum PasswordRow { Character, AddCharacter, DeleteCharacter, Connect, PasswordCount };
 
     const char *title() const override {
         return page == Page::Main ? tr(TextId::MsgWirelessModule) : page == Page::Scan ? tr(TextId::MsgWiFiNetworks) : tr(TextId::MsgWiFiPassword);
     }
     const char *notice() const override {
-        if (page == Page::Password) return tr(TextId::MsgChooseAndAddEachCharacter);
         if (page == Page::Scan) return link().scanning() ? tr(TextId::MsgScanning) : tr(TextId::MsgSelectANetwork);
         if (link().notice()) return link().notice();
         return link().state() == Link::State::On ? nullptr : tr(TextId::MsgDisconnectSwdDebuggerBeforeEnabling);
     }
     unsigned count() const override {
         if (page == Page::Main) return unsigned(MainCount) - (showDevelopment_ ? 0U : 2U);
-        return page == Page::Scan ? 1 + link().networkCount() : unsigned(PasswordCount);
+        return page == Page::Scan ? 1 + link().networkCount() : 0U; // The password: the keyboard (ApplicationView::keyboard).
     }
     Row mainRow(unsigned index) const {
         return Row(index + unsigned(!showDevelopment_ && index >= WirelessSwd));
@@ -61,7 +60,6 @@ public:
         return unsigned(row) - unsigned(!showDevelopment_ && row > WirelessSwd);
     }
     PropertyKind kind(unsigned row) const override {
-        if (page == Page::Password) return row == Character ? PropertyKind::Number : PropertyKind::Action;
         if (page == Page::Scan) return PropertyKind::Action;
         const auto item = mainRow(row);
         if (item == Power) return PropertyKind::Action;
@@ -81,14 +79,12 @@ public:
             T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
             T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionSyncTime,
             T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
-        static constexpr T actions[] = {T::CompanionCharacter, T::CompanionAddCharacter, T::CompanionDeleteLast, T::CompanionConnect};
         if (page == Page::Main) {
             if (row >= count()) return T::Count;
             const auto item = mainRow(row);
             return item == WifiSignal && link().status().mode == Mode::AccessPoint ? T::CompanionApSignal : names[item];
         }
-        if (page == Page::Scan) return row ? T::Count : T::MsgScanAgain; // A network's own name: name().
-        return row < PasswordCount ? actions[row] : T::Count;
+        return page == Page::Scan && !row ? T::MsgScanAgain : T::Count; // A network's own name: name().
     }
     void name(unsigned row, char *out, size_t size) const override {
         const auto *n = page == Page::Scan && row ? link().network(row - 1) : nullptr;
@@ -101,11 +97,6 @@ public:
             if (const auto *n = row ? link().network(row - 1) : nullptr)
                 i18n::format<TextId::CompanionNetworkSignal>(out, size, tr(n->secure ? TextId::CompanionSecured : TextId::CompanionOpen),
                                                              i18n::Integer(n->signal));
-            return;
-        }
-        if (page == Page::Password) {
-            if (row == Character) std::snprintf(out, size, "%c", char(character));
-            if (row == AddCharacter) i18n::format<TextId::CompanionCharacters>(out, size, i18n::Integer(long(length)));
             return;
         }
         const auto &status = link().status();
@@ -188,19 +179,13 @@ public:
         default: return false;
         }
     }
-    int32_t number(unsigned) const override { return character; }
-    void setNumber(unsigned, int32_t value) override { character = std::clamp<int32_t>(value, 32, 126); }
-    void adjust(unsigned row, int steps) override { setNumber(row, character + steps); }
-    int coarseStep(unsigned) const override { return 10; }
-    void clearPassword() { std::memset(password, 0, sizeof password); length = 0; character = 'a'; }
+    void clearPassword() { keyboard.begin(companion::PasswordBytes); }
     static Link &link() { return companion::link(); }
     uint32_t now = 0;
     Page page = Page::Main;
     unsigned chosenNetwork = 0;
-    int32_t character = 'a';
     unsigned rendered = 0;
-    char password[companion::PasswordBytes + 1]{};
-    uint8_t length = 0;
+    ui::TextKeyboard keyboard;
 
 private:
     const bool showDevelopment_ = companion::Uart::debugAllowed();
@@ -209,6 +194,11 @@ CompanionRows &rows() {
     alignas(CompanionRows) static uint8_t storage[sizeof(CompanionRows)];
     static auto *menu = new (storage) CompanionRows;
     return *menu;
+}
+void show(ApplicationView &view, CompanionRows &menu, const ui::PropertyNavigator &navigator) {
+    if (menu.page != CompanionRows::Page::Password) { view.properties(menu, navigator); return; }
+    const auto *network = companion::link().network(menu.chosenNetwork);
+    view.keyboard(TextId::MsgWiFiPassword, network ? network->ssid : "", menu.keyboard);
 }
 }
 
@@ -229,6 +219,30 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     auto &link = companion::link();
     link.activity();
     auto &menu = rows();
+    if (menu.page == Page::Password) {
+        using Typed = ui::TextKeyboard::Outcome;
+        const auto typed = menu.keyboard.keys(keys);
+        if (typed == Typed::Back) {
+            menu.clearPassword();
+            menu.page = Page::Scan;
+            navigator_.reset(menu.chosenNetwork + 1);
+        } else if (typed == Typed::Done) {
+            if (menu.keyboard.length() < 8) {
+                view_.notify(Tooltip::Unavailable, tr(TextId::MsgUseAtLeast8Characters), now);
+                return;
+            }
+            if (!link.join(menu.chosenNetwork, menu.keyboard.text())) {
+                view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+                return;
+            }
+            companionRestoreMode_ = 0xFF;
+            menu.clearPassword();
+            menu.page = Page::Main;
+            navigator_.reset(menu.mainIndex(Menu::Networks));
+        } else if (typed == Typed::None) return;
+        show(view_, menu, navigator_);
+        return;
+    }
     const auto result = navigator_.keys(keys, menu);
     if (result == Outcome::Changed && menu.page == Page::Main && menu.mainRow(navigator_.row()) == Menu::Wifi)
         companionRestoreMode_ = 0xFF;
@@ -241,8 +255,8 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             showSettings();
             return;
         }
-        menu.page = menu.page == Page::Password ? Page::Scan : Page::Main;
-        navigator_.reset(menu.page == Page::Scan ? menu.chosenNetwork + 1 : menu.mainIndex(Menu::Networks));
+        menu.page = Page::Main;
+        navigator_.reset(menu.mainIndex(Menu::Networks));
     } else if (result == Outcome::Activate) {
         const unsigned row = navigator_.row();
         bool accepted = true;
@@ -282,26 +296,21 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                     }
                 }
             }
-        } else if (row == Menu::AddCharacter) {
-            if (menu.length < companion::PasswordBytes) {
-                menu.password[menu.length++] = char(menu.character);
-                menu.password[menu.length] = 0;
-            }
-        } else if (row == Menu::DeleteCharacter) {
-            if (menu.length) menu.password[--menu.length] = 0;
-        } else if (row == Menu::Connect) {
-            accepted = link.join(menu.chosenNetwork, menu.password);
-            if (accepted) {
-                companionRestoreMode_ = 0xFF;
-                menu.clearPassword(); menu.page = Page::Main; navigator_.reset(menu.mainIndex(Menu::Networks));
-            } else if (menu.length < 8) {
-                view_.notify(Tooltip::Unavailable, tr(TextId::MsgUseAtLeast8Characters), now);
-                return;
-            }
         }
         if (!accepted) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
     } else if (result == Outcome::Refused) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
-    view_.properties(menu, navigator_);
+    show(view_, menu, navigator_);
+}
+// The keyboard's keys: F1 shift, F2 symbols, F3 delete, F4 back.
+bool ApplicationController::companionSoftKeys(ui::SoftKeys &keys) const {
+    const auto &menu = rows();
+    if (menu.page != CompanionRows::Page::Password) return false;
+    using Layer = ui::TextKeyboard::Layer;
+    keys.keys[0] = {menu.keyboard.layer() == Layer::Upper ? "abc" : "ABC", "", true};
+    keys.keys[1] = {menu.keyboard.layer() == Layer::Symbols ? "abc" : "#+=", "", true};
+    keys.keys[2] = {TextId::CompanionDeleteLast, "", menu.keyboard.length() != 0};
+    keys.keys[3] = {TextId::Back, "", true};
+    return true;
 }
 void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine) {
     auto &link = companion::link();
@@ -351,12 +360,12 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     const bool nextSecond = utc ? utc != previous :
         link.state() == companion::Link::State::On && now / 1000 != menu.now / 1000;
     menu.now = now;
-    if (panel_ != Panel::Companion && menu.length) menu.clearPassword();
+    if (panel_ != Panel::Companion && menu.keyboard.length()) menu.clearPassword();
     if (panel_ == Panel::Companion && (menu.rendered != link.revision() ||
         (nextSecond && menu.page == CompanionRows::Page::Main && navigator_.mode() == ui::PropertyNavigator::Mode::Browse))) {
         if (navigator_.row() >= menu.count()) navigator_.reset();
         menu.rendered = link.revision();
-        view_.properties(menu, navigator_);
+        show(view_, menu, navigator_);
     }
 }
 }

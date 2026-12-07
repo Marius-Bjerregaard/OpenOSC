@@ -11,6 +11,7 @@
 #include "openosc/ui/screens/meter_screen.hpp"
 #include "openosc/ui/screens/scope_screen.hpp"
 #include "openosc/ui/editors/frequency_editor.hpp"
+#include "openosc/ui/editors/text_keyboard.hpp"
 #include "openosc/ui/editors/property_list.hpp"
 #include "openosc/ui/settings/view.hpp"
 #include "openosc/ui/components/choice_popup.hpp"
@@ -117,6 +118,8 @@ public:
     void properties(const ui::PropertyList &properties, unsigned selected); // Browsing on `selected`.
     void properties(const ui::PropertyList &properties, const ui::PropertyNavigator &navigator);
     void frequencyEditor(const ui::FrequencyEditor &editor);
+    // A line typed on the on-screen keyboard (a Wi-Fi password), for `target` (the network).
+    void keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keyboard);
     void settings(const ui::SettingsMenu &menu, const ui::SettingsProperties &rows, const ui::PropertyNavigator &navigator,
                   const char *persistence);
     void information(const ui::SettingsMenu &menu, const DeviceInfo &info);

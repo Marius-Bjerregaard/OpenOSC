@@ -332,6 +332,7 @@
     "companion_add_character": "Zeichen hinzufügen",
     "companion_delete_last": "Letztes Zeichen löschen",
     "companion_connect": "Verbinden",
+    "companion_space": "Leertaste",
     "companion_secured": "Gesichert",
     "companion_open": "Offen",
     "companion_wifi_signal": "WLAN-RSSI",

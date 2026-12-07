@@ -1711,6 +1711,7 @@
             "short": "Borrar último"
         },
         "companion_connect": "Conectar",
+        "companion_space": "Espacio",
         "companion_secured": "Protegida",
         "companion_open": "Abierta",
         "companion_wifi_signal": "RSSI Wi-Fi",

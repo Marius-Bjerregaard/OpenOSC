@@ -1229,6 +1229,7 @@
         "companion_add_character": "Добавить символ",
         "companion_delete_last": "Удалить последний",
         "companion_connect": "Подключить",
+        "companion_space": "Пробел",
         "companion_secured": "Защищена",
         "companion_open": "Открытая",
         "companion_wifi_signal": "RSSI Wi-Fi",

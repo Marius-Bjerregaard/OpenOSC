@@ -4,6 +4,7 @@
 #include "openosc/ui/scope/format.hpp"
 #include "openosc/ui/components/menu_row.hpp"
 #include "openosc/ui/components/text_fit.hpp"
+#include "openosc/ui/fonts.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -60,6 +61,64 @@ void ApplicationView::choice(const ui::PropertyList &list, const ui::PropertyNav
     if (navigator.mode() == ui::PropertyNavigator::Mode::Choice)
         choicePopup_.show(menu_, top, list, navigator.row(), navigator.draft(), menuPalette_);
     else choicePopup_.hide();
+}
+void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keys) {
+    using K = ui::TextKeyboard;
+    menuFrame(title, true);
+    auto *name = label(menu_, target, 10, 28);
+    lv_obj_set_size(name, 284, 16);
+    lv_obj_set_style_text_font(name, font(12), 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(menuPalette_.secondary), 0);
+    auto frame = [this](int x, int y, int w, int h, uint32_t color, int border) {
+        auto *box = lv_obj_create(menu_);
+        lv_obj_remove_style_all(box);
+        lv_obj_set_pos(box, x, y);
+        lv_obj_set_size(box, w, h);
+        lv_obj_set_style_border_width(box, border, 0);
+        lv_obj_set_style_border_color(box, lv_color_hex(color), 0);
+    };
+    // The field: each character hidden but the last, the tail of a long one, and the cursor.
+    frame(10, 46, 284, 24, menuPalette_.frame, 1);
+    char shown[34], count[12];
+    const unsigned length = keys.length(), first = length > 28 ? length - 28 : 0;
+    unsigned n = 0;
+    for (unsigned i = first; i < length; ++i) shown[n++] = i + 1 == length ? keys.text()[i] : '*';
+    shown[n++] = '_';
+    shown[n] = 0;
+    auto *field = label(menu_, shown, 16, 50);
+    lv_obj_set_style_text_font(field, &openosc_mono_14, 0);
+    std::snprintf(count, sizeof count, "%u/%u", length, keys.capacity());
+    auto *counter = label(menu_, count, 238, 52);
+    lv_obj_set_size(counter, 52, 16);
+    lv_obj_set_style_text_font(counter, font(12), 0);
+    lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_color(counter, lv_color_hex(menuPalette_.secondary), 0);
+    constexpr int Top = 78, Pitch = 24, Space = 13;
+    for (unsigned row = 0; row < K::CharacterRows; ++row) {
+        auto *line = label(menu_, K::characters(keys.layer(), row), 22, Top + int(row) * Pitch + 3);
+        lv_obj_set_style_text_font(line, &openosc_mono_14, 0);
+        lv_obj_set_style_text_letter_space(line, Space, 0);
+        if (keys.row() != row) continue;
+        lv_obj_update_layout(line);
+        lv_point_t position;
+        lv_label_get_letter_pos(line, keys.column(), &position);
+        frame(22 + position.x - 6, Top + int(row) * Pitch, 20, 22, menuPalette_.accent, 2);
+    }
+    // The actions under them, each a key of its own.
+    static constexpr int widths[K::ActionCount] = {44, 44, 74, 44, 74};
+    const bool upper = keys.layer() == K::Layer::Upper, symbols = keys.layer() == K::Layer::Symbols;
+    const ui::TextRef names[K::ActionCount] = {upper ? "abc" : "ABC", symbols ? "abc" : "#+=", TextId::CompanionSpace, "<-",
+                                               TextId::CompanionConnect};
+    const int y = Top + int(K::CharacterRows) * Pitch + 2;
+    for (int i = 0, x = 10; i < K::ActionCount; x += widths[i++] + 1) {
+        const bool selected = keys.row() == K::CharacterRows && keys.column() == unsigned(i);
+        frame(x, y, widths[i], 22, selected ? menuPalette_.accent : menuPalette_.frame, selected ? 2 : 1);
+        auto *action = label(menu_, "", x + 2, y + 3);
+        lv_obj_set_size(action, widths[i] - 4, 16);
+        lv_obj_set_style_text_align(action, LV_TEXT_ALIGN_CENTER, 0);
+        ui::TextFit::apply(action, ui::TextFit::choose(ui::TextCandidates::of(names[i]),
+                                                       ui::TextPolicy::faces(font(12), font(11), true), widths[i] - 4, 16));
+    }
 }
 void ApplicationView::frequencyEditor(const ui::FrequencyEditor &editor) {
     menuFrame(editor.samples() ? TextId::SampleRateTitle : TextId::FrequencyTitle, true);

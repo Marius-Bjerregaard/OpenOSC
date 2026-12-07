@@ -158,6 +158,7 @@ private:
 #if defined(__arm__)
     void openCompanion();
     void companionKeys(uint32_t keys, uint32_t now);
+    bool companionSoftKeys(ui::SoftKeys &keys) const; // False: not on the password keyboard.
     void serviceCompanion(uint32_t now, scpi::Engine &engine);
 #endif
     ui::CalibrationDraft calibrationDraft_;

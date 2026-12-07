@@ -1295,6 +1295,7 @@
         "companion_add_character": "Add character",
         "companion_delete_last": "Delete last",
         "companion_connect": "Connect",
+        "companion_space": "Space",
         "companion_secured": "Secured",
         "companion_open": "Open",
         "companion_wifi_signal": "Wi-Fi RSSI",
