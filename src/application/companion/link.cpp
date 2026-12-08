@@ -162,6 +162,10 @@ void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t 
     pendingWifiMode_ = command == Command::Mode && size == 1 && data[0] <= uint8_t(Mode::AccessPoint) ? data[0]
                      : command == Command::Join ? uint8_t(Mode::Station) : NoWifiMode;
     if (command == Command::Buzzer || command == Command::BuzzerHold) buzzerAwaitingStatus_ = true;
+    if (uart_.baud() != Baud && uint32_t(now - heardAt_) >= SpeedRevertMs + Retry::RevertMarginMs) {
+        uart_.speed(Baud); // Not heard this long (a stalled loop), the module went back to Baud (protocol.hpp).
+        if (command != Command::Link) speed_ = Speed::Untried; // The same ceiling again, nothing missed.
+    }
     const auto kind = command == Command::Link ? Retry::Kind::Link : command == Command::Stream ? Retry::Kind::Long : Retry::Kind::Ordinary;
     retry_.start(kind, speedIndex(uart_.baud()), now,
                  command == Command::Hello ? HelloTimeoutMs : command == Command::Link ? LinkTimeoutMs : TimeoutMs, ceiling_);
@@ -222,6 +226,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     const bool autoClock = autoClockPending_;
     autoClockPending_ = false;
     ++statistics_.replies;
+    heardAt_ = now;
     if (state_ == State::On) recovery_.replied(now);
     if (frame.command == Command::Sleep && frame.data[0] == uint8_t(Result::DevelopmentActive)) {
         state_ = State::On;
@@ -453,6 +458,7 @@ void Link::settleSpeed() {
 // speed is asked for at Baud once the module has returned there, its output kept meanwhile.
 void Link::notHeld(uint32_t now) {
     ++statistics_.notHeld;
+    heardAt_ = now;
     switch (retry_.notHeld(now)) {
     case Retry::Refusal::Park: park(); return;
     case Retry::Refusal::Verify: ++statistics_.verified; break;
