@@ -86,6 +86,29 @@ void shot(const char *where) {
     if (const char *directory = std::getenv("OPENOSC_SCREENSHOTS"))
         bmp(std::string(directory) + "/settings-" + i18n::code(i18n::language()) + "-" + std::to_string(shots) + ".bmp");
 }
+// Settings > Device > Memory as the ZT703S links it (GitHub #458): DTCM to its stack, a full AXI,
+// AHB and SRAM4, ITCM's null guard and DTCM's shared records counted as used, Flash with the image's
+// header and trailer, and the GUI heap's pool in AXI.
+MemoryReport memoryReport(bool heap) {
+    MemoryReport report;
+    const struct { const char *name; uint32_t bank, bytes, origin, end, limit; bool stack; } banks[] = {
+        {"DTCM", 0x20000000, 128u << 10, 0x20000000, 0x200139b8, 0x2001ff00, true},
+        {"AXI", 0x24000000, 1024u << 10, 0x24000000, 0x240fffe0, 0x24100000, false},
+        {"AHB", 0x30000000, 128u << 10, 0x30000000, 0x30020000, 0x30020000, false},
+        {"SRAM4", 0x38000000, 32u << 10, 0x38000000, 0x38008000, 0x38008000, false},
+        {"ITCM", 0, 64u << 10, 0x400, 0xfe10, 0x10000, false},
+        {"Flash", 0x08040000, 0x1c0000, 0x08040400, 0x081c7060, 0x08200000, false},
+    };
+    for (const auto &b : banks) {
+        MemoryRegion region;
+        TEST_ASSERT_TRUE(MemoryRegion::of(region, b.name, b.bank, b.bytes, b.origin, b.end, b.limit, b.stack));
+        TEST_ASSERT_TRUE(report.add(region));
+    }
+    report.heapBank = "AXI";
+    report.heapValid = heap;
+    if (heap) report.heap = {61160, 23400, 43100, 37760, 30720, 19};
+    return report;
+}
 void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPalette &palette) {
     char where[96];
     for (unsigned row = 0; row < settings.count() || (!settings.count() && row == 0); row += 4) {
@@ -93,7 +116,13 @@ void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPa
         ui::PropertyNavigator navigator;
         navigator.reset(row);
         const ui::SettingsProperties rows(settings, prefs, prefs.scope.runMode);
-        if (settings.information()) ui::SettingsView(menu, palette).information(settings, {0x852018, 16u << 20, 12000u << 10, true});
+        if (settings.page() == ui::SettingsPage::Memory) { // Without a GUI heap reading too (no display).
+            ui::SettingsView(menu, palette).memory(settings, memoryReport(false));
+            std::snprintf(where, sizeof where, "%s %s without heap", i18n::code(i18n::language()), settings.title());
+            shot(where);
+            lv_obj_clean(menu);
+            ui::SettingsView(menu, palette).memory(settings, memoryReport(true));
+        } else if (settings.information()) ui::SettingsView(menu, palette).information(settings, {0x852018, 16u << 20, 12000u << 10, true});
         else ui::SettingsView(menu, palette).menu(settings, rows, navigator, tr(TextId::MsgSavedAtPowerOff));
         std::snprintf(where, sizeof where, "%s %s row %u", i18n::code(i18n::language()), settings.title(), row);
         shot(where);
@@ -121,6 +150,43 @@ void test_short_settings_path_uses_ascii_ellipsis() {
     char path[96];
     TEST_ASSERT_EQUAL_UINT(1, settings.path(path, sizeof path, 1));
     TEST_ASSERT_EQUAL_INT(0, std::strncmp(path, "... / ", 6));
+}
+
+// Settings > Device > Memory (GitHub #458): next to Storage, read-only like it, and each bank's static use
+// counts the bytes outside its linker region (guards, headers, shared records) without the heap again.
+void test_memory_page_accounting() {
+    ui::SettingsMenu settings;
+    settings.open(ui::SettingsPage::Device, ui::SettingsAction::Storage);
+    TEST_ASSERT_EQUAL(int(ui::SettingsPage::Memory), int(settings.entry(settings.selected() + 1).child));
+    settings.enter(settings.selected() + 1);
+    TEST_ASSERT_EQUAL(int(ui::SettingsPage::Memory), int(settings.page()));
+    TEST_ASSERT_TRUE(settings.information());
+    TEST_ASSERT_TRUE(settings.back());
+    TEST_ASSERT_EQUAL(int(ui::SettingsPage::Device), int(settings.page()));
+
+    const auto report = memoryReport(true);
+    TEST_ASSERT_EQUAL_UINT(6, report.count);
+    const auto &dtcm = report.regions[0], &axi = report.regions[1], &itcm = report.regions[4], &flash = report.regions[5];
+    TEST_ASSERT_TRUE(dtcm.stack);
+    TEST_ASSERT_EQUAL_UINT32(0x2001ff00 - 0x200139b8, dtcm.free());          // The main stack's room.
+    TEST_ASSERT_EQUAL_UINT32(0x139b8 + 256, dtcm.used);                      // With the reset and Recovery records.
+    TEST_ASSERT_EQUAL_UINT32(32, axi.free());                                // The GUI heap's pool is inside, not added.
+    TEST_ASSERT_EQUAL_UINT32(1024 + (0xfe10 - 0x400), itcm.used);            // With the unused first 1 KiB.
+    TEST_ASSERT_EQUAL_UINT32(1024 + (0x081c7060 - 0x08040400), flash.used);  // Header, program and trailer.
+    TEST_ASSERT_EQUAL_UINT32(0x08200000 - 0x081c7060, flash.free());
+    TEST_ASSERT_EQUAL_UINT32(0x1c0000, flash.size);
+    uint32_t total = 0;
+    for (unsigned i = 0; i < report.count; ++i) total += report.regions[i].used + report.regions[i].free();
+    TEST_ASSERT_EQUAL_UINT32((128u + 1024 + 128 + 32 + 64) * 1024 + 0x1c0000, total);
+
+    MemoryRegion untouched;
+    TEST_ASSERT_FALSE(MemoryRegion::of(untouched, "X", 0x1000, 0x100, 0x1000, 0x1200, 0x1100)); // End past the limit.
+    TEST_ASSERT_FALSE(MemoryRegion::of(untouched, "X", 0x1000, 0x100, 0x0f00, 0x1000, 0x1100)); // Origin below the bank.
+    TEST_ASSERT_FALSE(MemoryRegion::of(untouched, "X", 0x1000, 0x100, 0x1000, 0x1000, 0x1200)); // Limit past the bank.
+    TEST_ASSERT_EQUAL_STRING("", untouched.name);
+    MemoryReport full;
+    for (unsigned i = 0; i < MemoryReport::Capacity; ++i) TEST_ASSERT_TRUE(full.add(dtcm));
+    TEST_ASSERT_FALSE(full.add(dtcm));
 }
 
 void test_every_settings_page_in_every_language() {
@@ -626,6 +692,7 @@ int main() {
     lv_obj_set_scrollable(menu, false);
     UNITY_BEGIN();
     RUN_TEST(test_short_settings_path_uses_ascii_ellipsis);
+    RUN_TEST(test_memory_page_accounting);
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
     RUN_TEST(test_companion_retention_round_trip);
