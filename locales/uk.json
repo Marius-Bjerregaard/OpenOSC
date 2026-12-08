@@ -1667,6 +1667,8 @@
         "decoder_parity": "Парність",
         "decoder_stop_bits": "Стоп-біти",
         "decoder_bit_order": "Порядок бітів",
+        "decoder_dshot_bidirectional": "Двоспрямований",
+        "decoder_dshot_normal": "Односпрямований",
         "decoder_idle_level": "Рівень спокою",
         "decoder_sda_scl": "SDA / SCL",
         "decoder_sclk_data": "SCLK / дані",

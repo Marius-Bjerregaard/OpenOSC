@@ -69,9 +69,9 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
         o.baud = s.uart.baud; o.inverted = s.uartInverted();
         return emplace<MavlinkDecoder>().configure(o, fs);
     }
-    case Protocol::Sbus: { // 100 kBd 8E2; standard S.BUS idles low (inverted). uart.inverted 0 (default)
-        SbusOptions o;                 // keeps the inverted line; the IdleLevel row flips to a non-inverted tap.
-        o.inverted = !s.uart.inverted;
+    case Protocol::Sbus: { // 100 kBd 8E2; standard SBUS idles low.
+        SbusOptions o;
+        o.inverted = !s.sbusNormal;
         return emplace<SbusDecoder>().configure(o, fs);
     }
     case Protocol::Crsf: { // 420 kBd 8N1, not inverted; the IdleLevel row allows an inverted tap.
@@ -79,9 +79,9 @@ bool ProtocolMachine::configure(const Settings &s, const scope::FrameMetadata &m
         o.inverted = s.uart.inverted;
         return emplace<CrsfDecoder>().configure(o, fs);
     }
-    case Protocol::Dshot: { // The bit rate is auto-detected; the IdleLevel row selects bidirectional (idle high).
+    case Protocol::Dshot: { // The bit rate is auto-detected.
         DshotOptions o;
-        o.bidirectional = s.uart.inverted;
+        o.bidirectional = s.dshotBidirectional;
         return emplace<DshotDecoder>().configure(o, fs);
     }
     default: decoder_ = nullptr; return false;

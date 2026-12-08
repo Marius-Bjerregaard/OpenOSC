@@ -660,6 +660,8 @@
     "decoder_parity": "Parität",
     "decoder_stop_bits": "Stoppbits",
     "decoder_bit_order": "Bitreihenfolge",
+    "decoder_dshot_bidirectional": "Bidirektional",
+    "decoder_dshot_normal": "Unidirektional",
     "decoder_idle_level": "Ruhepegel",
     "decoder_sda_scl": "SDA / SCL",
     "decoder_sclk_data": "SCLK / Daten",

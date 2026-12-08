@@ -93,6 +93,8 @@ struct Settings {
     Update update = Update::Complete;
     uint8_t channel = 0;               // The single-ended line: 0 CH1, 1 CH2.
     Hysteresis hysteresis = Hysteresis::Auto;
+    uint8_t sbusNormal = 0; // Standard SBUS is inverted (idle low).
+    uint8_t dshotBidirectional = 0;
     int32_t thresholdMv[2] = {1650, 1650}; // At the probe tip, per channel.
     uint32_t hysteresisMv = 200;        // Manual: the total width around the threshold.
     uint32_t minPulseNs = 0;            // Anti-glitch: 0 off everywhere (plan §6.2).
@@ -126,7 +128,7 @@ struct Protocols {
     static bool available(Protocol protocol) { return protocol != Protocol::Off && protocol < Protocol::Count; }
     // The protocols framed by UartSettings (baud, data bits, parity, stop bits, bit order) and UartDecoder.
     static bool uartFraming(Protocol protocol) { return protocol == Protocol::Uart || protocol == Protocol::Rs232 || protocol == Protocol::Rs485; }
-    // The event family of a protocol (protocols::protocolOf of its events' kinds): 1 UART, RS-232 and
+    // The event family of a protocol, as in protocols::protocolOf. UART, RS-232 and RS-485 share 1.
     // Other active protocols have distinct families; 0 is Off.
     static unsigned family(Protocol protocol);
     static bool liveAvailable() { return false; } // Until the snapshot spike and its owner are accepted.
