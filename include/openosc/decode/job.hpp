@@ -65,9 +65,9 @@ public:
         enum class Miss : uint8_t {
             None,         // Confirmed, or not done.
             Threshold,    // Auto hysteresis: the threshold is outside the record's range.
-            FewEdges,     // Fewer than 8 edge intervals agree on a bit time.
-            BitsTooShort, // The candidate bit is under 2 points: the sample rate is too low.
-            NoCleanRate,  // No rate gives MinFrames clean characters in the configured format.
+            FewEdges,     // Fewer than 8 edge intervals agree on a bit time (an idle line, glitches).
+            BitsTooShort, // No candidate: the edges are under 2 points apart (BaudEstimator::undersampled).
+            NoCleanRate,  // No rate gives MinFrames clean characters: the format, or too few characters.
             TwoRates,     // More than one rate decodes cleanly (a harmonic).
         };
         State state = State::Idle;

@@ -55,7 +55,7 @@ void ApplicationController::baudAction(uint32_t now) {
     i18n::format<TextId::MsgDetectBaudCannotMeasure>(text, sizeof text, tr(reason));
     view_.notify(Tooltip::Unavailable, text, now);
 }
-// Once a search the user started ends (any panel or screen): no sure rate is explained with what to
+// Once a search the user started ends (the next Scope display pass): no sure rate is explained with what to
 // change, since the row itself has room only for "no sure rate". A stale or cancelled one is not.
 void ApplicationController::baudSearchOutcome(uint32_t now) {
     using State = decoding::DecodeJob::BaudSearch::State;

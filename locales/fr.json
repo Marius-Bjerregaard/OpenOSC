@@ -455,7 +455,7 @@
         "msg_detect_baud_cannot_measure": "Détection débit impossible\n{reason}",
         "msg_detect_baud_few_edges": "Aucun débit : trop peu de fronts nets\nCapturer plus de caractères ou vérifier le seuil",
         "msg_detect_baud_bits_too_short": "Aucun débit : bits trop courts à échantillonner\nAugmenter la fréq. d'échantillonnage, puis HOLD et MENU",
-        "msg_detect_baud_no_clean_rate": "Aucun débit ne décode sans erreur\nVérifier bits données, parité et bits stop",
+        "msg_detect_baud_no_clean_rate": "Aucun débit ne décode sans erreur\nVérifier bits données, parité et bits stop, ou capturer plus de caractères",
         "msg_detect_baud_two_rates": "Deux débits conviennent à cette acquisition\nCapturer d'autres caractères ou régler le débit à la main",
         "msg_raw_unavailable_jump_needs_the_decoded_record": "RAW INDISPONIBLE : aller à exige l'acquis. décodée figée",
         "msg_cannot_retain_hold_frame_release_usb_waveform": "Trame HOLD non conservable : libérer l'onde USB",

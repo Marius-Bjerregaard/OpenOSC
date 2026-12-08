@@ -241,6 +241,61 @@ void test_autobaud_estimator_needs_several_edges() {
     estimator.feed(t.data(), unsigned(t.size()));
     TEST_ASSERT_EQUAL_UINT64(0, estimator.pointsQ16());
 }
+// 8N1 characters sampled at `pointsPerBit` (fractional): a sample takes the bit it falls in.
+std::vector<Transition> sampled(std::initializer_list<uint8_t> values, double pointsPerBit) {
+    std::vector<uint8_t> bits(20, 1);
+    for (uint8_t v : values) {
+        bits.push_back(0);
+        for (unsigned i = 0; i < 8; ++i) bits.push_back((v >> i) & 1);
+        bits.push_back(1); bits.push_back(1);
+    }
+    bits.insert(bits.end(), 20, 1);
+    std::vector<Transition> out;
+    const auto samples = uint32_t(double(bits.size()) * pointsPerBit);
+    uint8_t last = 1;
+    for (uint32_t i = 1; i < samples; ++i) {
+        const uint8_t level = bits[size_t(double(i) / pointsPerBit)];
+        if (level != last) out.push_back({i, level, 0});
+        last = level;
+    }
+    return out;
+}
+BaudEstimator estimate(const std::vector<Transition> &t) {
+    BaudEstimator estimator;
+    estimator.feed(t.data(), unsigned(t.size()));
+    return estimator;
+}
+void test_autobaud_bits_under_two_points_are_undersampled() {
+    // Bits of 1.25 to 1.9 points: no candidate, and the edges say why (the sample rate).
+    for (double points : {1.25, 1.5, 1.9}) {
+        const auto estimator = estimate(sampled({0x55, 0xA3, 0x4E, 0x0F, 0x71, 0x2C, 0x55, 0x33}, points));
+        TEST_ASSERT_EQUAL_UINT64(0, estimator.pointsQ16());
+        TEST_ASSERT_TRUE(estimator.undersampled());
+    }
+}
+void test_autobaud_glitch_is_not_undersampled() {
+    // A one-point glitch on a line of 10 points a bit also leaves no candidate: the threshold's problem.
+    auto t = characters({0x55, 0xA3, 0x4E, 0x0F, 0x71, 0x2C}).transitions();
+    const size_t k = t.size() - 4; // Within the estimator's last Intervals.
+    const uint32_t at = t[k].index + 3;
+    t.insert(t.begin() + long(k) + 1, {Transition{at, uint8_t(t[k].level ^ 1), 0}, Transition{at + 1, t[k].level, 0}});
+    const auto estimator = estimate(t);
+    TEST_ASSERT_EQUAL_UINT64(0, estimator.pointsQ16());
+    TEST_ASSERT_FALSE(estimator.undersampled());
+}
+void test_autobaud_well_sampled_is_not_undersampled() {
+    const auto estimator = estimate(sampled({0x55, 0xA3, 0x4E, 0x0F, 0x71, 0x2C}, 4.0));
+    TEST_ASSERT_NOT_EQUAL(0, estimator.pointsQ16());
+    TEST_ASSERT_FALSE(estimator.undersampled());
+}
+void test_autobaud_two_characters_pass_no_rate() {
+    // Enough edges for a candidate, too few characters to confirm it: no clean rate (MinFrames).
+    const auto line = characters({0xA3, 0x4E});
+    TEST_ASSERT_NOT_EQUAL(0, estimate(line.transitions()).pointsQ16());
+    const auto hint = validate(line, CharacterFormat{});
+    TEST_ASSERT_FALSE(hint.confirmed);
+    TEST_ASSERT_EQUAL_UINT8(0, hint.passing);
+}
 void test_invalid_configuration_is_refused() {
     UartDecoder decoder;
     UartOptions o = options8N1();
@@ -265,5 +320,9 @@ int main() {
     RUN_TEST(test_autobaud_confirms_one_clean_rate);
     RUN_TEST(test_autobaud_wrong_format_passes_no_rate);
     RUN_TEST(test_autobaud_estimator_needs_several_edges);
+    RUN_TEST(test_autobaud_bits_under_two_points_are_undersampled);
+    RUN_TEST(test_autobaud_glitch_is_not_undersampled);
+    RUN_TEST(test_autobaud_well_sampled_is_not_undersampled);
+    RUN_TEST(test_autobaud_two_characters_pass_no_rate);
     return UNITY_END();
 }

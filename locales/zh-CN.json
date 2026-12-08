@@ -406,7 +406,7 @@
         "msg_detect_baud_cannot_measure": "检测波特率无法测量\n{reason}",
         "msg_detect_baud_few_edges": "无波特率：有效边沿过少\n请采集更多字符或检查阈值",
         "msg_detect_baud_bits_too_short": "无波特率：位过短，无法采样\n请提高采样率，再 HOLD 并按 MENU",
-        "msg_detect_baud_no_clean_rate": "没有波特率能正确解码\n请检查数据位、校验和停止位",
+        "msg_detect_baud_no_clean_rate": "没有波特率能正确解码\n请检查数据位、校验和停止位，或采集更多字符",
         "msg_detect_baud_two_rates": "有两个波特率符合此记录\n请采集其他字符或手动设置波特率",
         "msg_raw_unavailable_jump_needs_the_decoded_record": "RAW 不可用：跳转需保持已解码记录",
         "msg_cannot_retain_hold_frame_release_usb_waveform": "无法保持 HOLD 帧：请释放 USB 波形",

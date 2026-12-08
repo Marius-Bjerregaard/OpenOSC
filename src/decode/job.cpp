@@ -270,15 +270,17 @@ bool DecodeJob::stepSearch(const Budget &budget) {
     }
     if (task_ == Task::Estimate) { // A candidate bit time, then every transition again at it, half and a third.
         const uint64_t q16 = estimator_->pointsQ16();
+        const bool undersampled = !q16 && estimator_->undersampled(); // Before the validator takes its place.
         protocols::CharacterFormat format;
         format.dataBits = settings_.uart.dataBits; format.parity = protocols::Parity(settings_.uart.parity);
         format.stopHalfBits = settings_.uart.stopHalfBits; format.msbFirst = settings_.uart.msbFirst;
         validator_ = &machine_.validator(); // In place of the estimator: its candidate is kept in q16.
         estimator_ = nullptr;
         if (!q16 || !validator_->begin(q16, format, settings_.uartInverted(), m.samplesPerSecond)) {
-            // The candidate is the longest bit tried: under 2 points, no lane can sample a bit.
+            // No candidate: bits under 2 points, else too few consistent edges. A candidate is at least
+            // 2 points, so begin refuses it only for a format it cannot check.
             using Miss = BaudSearch::Miss;
-            search_.miss = !q16 ? Miss::FewEdges : q16 < (2ull << 16) ? Miss::BitsTooShort : Miss::NoCleanRate;
+            search_.miss = q16 ? Miss::NoCleanRate : undersampled ? Miss::BitsTooShort : Miss::FewEdges;
             finishSearch(BaudSearch::State::Done);
             return false;
         }

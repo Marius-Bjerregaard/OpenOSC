@@ -927,7 +927,7 @@
     "msg_detect_baud_cannot_measure": "Baudrate erkennen kann nicht messen\n{reason}",
     "msg_detect_baud_few_edges": "Keine Baudrate: zu wenige saubere Flanken\nMehr Zeichen erfassen oder die Schwelle prüfen",
     "msg_detect_baud_bits_too_short": "Keine Baudrate: Bits zu kurz zum Abtasten\nAbtastrate erhöhen, dann HOLD und MENU",
-    "msg_detect_baud_no_clean_rate": "Keine Baudrate dekodiert fehlerfrei\nDatenbits, Parität und Stoppbits prüfen",
+    "msg_detect_baud_no_clean_rate": "Keine Baudrate dekodiert fehlerfrei\nDatenbits, Parität und Stoppbits prüfen oder mehr Zeichen erfassen",
     "msg_detect_baud_two_rates": "Zwei Baudraten passen zu dieser Aufzeichnung\nAndere Zeichen erfassen oder Baudrate von Hand setzen",
     "msg_raw_unavailable_jump_needs_the_decoded_record": "RAW NICHT VERFÜGBAR: Springen benötigt die gehaltene dekodierte Aufzeichnung",
     "msg_cannot_retain_hold_frame_release_usb_waveform": "HOLD-Bild kann nicht gehalten werden: USB-Signalverlauf freigeben",
