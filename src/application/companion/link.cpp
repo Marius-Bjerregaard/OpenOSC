@@ -14,6 +14,7 @@ namespace {
 constexpr TextId SleepUnconfirmed = TextId::MsgCompanionSleepUnconfirmed;
 // A reply in time (Retry adds the module's return to Baud after a fallback).
 constexpr unsigned TimeoutMs = 2000, HelloTimeoutMs = 3000, LinkTimeoutMs = 500;
+constexpr uint32_t SpeedBackMs = 30000; // Without a missed reply this long, a fallback asks for the next speed again.
 constexpr uint32_t CaptureWaitMs = 250, WakePulseMs = 8, WakeSettleMs = 85;
 unsigned speedIndex(unsigned baud) {
     for (unsigned i = 0; i < SpeedCount; ++i) if (Speeds[i] == baud) return i;
@@ -172,6 +173,7 @@ void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     captureWindow_ = {};
     speed_ = Speed::Untried;
     ceiling_ = PreferredSpeed;
+    best_ = 0;
     releaseFileStorage();
     fileReply_ = {};
     if (session_ && !reject_) usb.releaseCompanionSerial();
@@ -245,7 +247,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         // Refused, the module stays at the speed it answered at: a lower index next, if any.
         const bool agreed = frame.data[0] == uint8_t(Result::Ok) && frame.size == 3 && frame.data[1] == LinkVersion &&
                             frame.data[2] < SpeedCount && uart_.speed(Speeds[frame.data[2]]);
-        if (agreed) ceiling_ = frame.data[2];
+        if (agreed) { ceiling_ = frame.data[2]; best_ = std::max(best_, ceiling_); }
         else if (frame.data[0] == uint8_t(Result::Failed) && ceiling_) { --ceiling_; speed_ = Speed::Untried; return; }
         speed_ = uart_.baud() != Baud ? Speed::Fast : Speed::Refused;
         return;
@@ -472,6 +474,7 @@ void Link::park() {
 
 void Link::missed(uint32_t now) {
     const bool doubted = retry_.alternate();
+    missedAt_ = now;
     retry_.missed(now);
     if (!doubted && retry_.alternate()) ++statistics_.fallbacks;
     if (retry_.full()) ++statistics_.resent;
@@ -588,6 +591,9 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
             const uint8_t request[] = {LinkVersion, ceiling_};
             launch(Command::Link, request, sizeof request, now);
         }
+    } else if (ceiling_ < best_ && speed_ != Speed::Untried && uint32_t(now - missedAt_) >= SpeedBackMs) {
+        ++ceiling_; // The load that cost a speed has passed: the next Link asks for one more.
+        speed_ = Speed::Untried;
     } else if (queuedCommand_) {
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);

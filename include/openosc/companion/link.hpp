@@ -119,6 +119,8 @@ private:
     uint8_t pendingWifiMode_ = NoWifiMode, confirmedWifiMode_ = NoWifiMode;
     int8_t zone_ = 0;
     uint8_t ceiling_ = PreferredSpeed; // The Speeds[] index the next Link asks for at most.
+    uint8_t best_ = 0;                 // The fastest the module agreed to since the start.
+    uint32_t missedAt_ = 0;
     Retry retry_;
     uint16_t credit_ = 0;
     // A Stream request until its reply: head and output, from the GUI heap while a session streams.
