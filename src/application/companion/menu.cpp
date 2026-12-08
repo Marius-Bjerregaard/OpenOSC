@@ -270,7 +270,7 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                 const bool wantOn = !link.active();
                 accepted = wantOn ? link.start() : link.stop();
                 if (accepted) {
-                    companionRestoreMode_ = 0xFF;
+                    companionRestoreMode_ = wantOn ? prefs_.companionWifiMode() : 0xFF;
                     rememberCompanionPowerOn_ = wantOn;
                     if (!wantOn && prefs_.companionPower()) { prefs_.setCompanionPower(false); changed(now); }
                 }
