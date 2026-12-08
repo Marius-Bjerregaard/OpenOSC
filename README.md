@@ -5,6 +5,7 @@
 [![ZT706S firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ZT706S&label=ZT706S%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
 [![Localized firmware ZIP downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.localized&label=localized%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
 [![ESP32-C3 firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ESP32C3&label=ESP32-C3%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
+[![ESP32-S3 firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ESP32S3&label=ESP32-S3%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
 [![Latest release](https://img.shields.io/github/v/release/bve/OpenOSC?style=plastic)](https://github.com/bve/OpenOSC/releases/latest)
 [![GitHub stars](https://img.shields.io/github/stars/bve/OpenOSC?style=plastic)](https://github.com/bve/OpenOSC/stargazers)
 [![Trending on Trendoday](https://trendoday.com/badge/github/repo/bve/openosc.svg?theme=dark)](https://trendoday.com/github/repo/bve/openosc)
