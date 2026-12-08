@@ -73,6 +73,7 @@ const char *kindName(uint8_t kind) {
     case IrNecFrame: return "ir_nec_frame";
     case IrNecRepeat: return "ir_nec_repeat";
     case IrRc5Frame: return "ir_rc5_frame";
+    case IrRc6Frame: return "ir_rc6_frame";
     case IrFragment: return "ir_fragment";
     case MdioFrame: return "mdio_frame";
     case MdioFragment: return "mdio_fragment";
@@ -419,7 +420,7 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == ModbusFrame) hex(ModbusDecoder::address(e), 2);
         else if (e.kind == Ws2812Pixel) hex(Ws2812Decoder::led(e), 4); // The LED number.
         else if (e.kind == IrNecFrame && IrDecoder::bits(e) >= 8) hex(IrDecoder::address(e), IrDecoder::addressBits(e) / 4);
-        else if (e.kind == IrRc5Frame) hex(IrDecoder::address(e), 2);
+        else if (e.kind == IrRc5Frame || (e.kind == IrRc6Frame && !IrDecoder::rc6Mode(e))) hex(IrDecoder::address(e), 2);
         else if (mdioWhole(e)) hex(MdioDecoder::phy(e), 2); // The PHY address.
         break;
     case IdBits:
@@ -430,6 +431,7 @@ bool DecodeCsvStream::simple(unsigned column, const DecodeEvent &e) {
         else if (e.kind == Ws2812Pixel) integer(16);
         else if (e.kind == IrNecFrame && IrDecoder::bits(e) >= 8) integer(IrDecoder::addressBits(e));
         else if (e.kind == IrRc5Frame) integer(5);
+        else if (e.kind == IrRc6Frame && !IrDecoder::rc6Mode(e)) integer(8);
         else if (mdioWhole(e)) integer(5);
         break;
     case LinPid: if (linPid(e)) hex(e.field & 0xFFu, 2); break;
