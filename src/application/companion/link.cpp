@@ -162,15 +162,20 @@ void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t 
     pendingWifiMode_ = command == Command::Mode && size == 1 && data[0] <= uint8_t(Mode::AccessPoint) ? data[0]
                      : command == Command::Join ? uint8_t(Mode::Station) : NoWifiMode;
     if (command == Command::Buzzer || command == Command::BuzzerHold) buzzerAwaitingStatus_ = true;
-    if (uart_.baud() != Baud && uint32_t(now - heardAt_) >= SpeedRevertMs + Retry::RevertMarginMs) {
-        uart_.speed(Baud); // Not heard this long (a stalled loop), the module went back to Baud (protocol.hpp).
-        if (command != Command::Link) speed_ = Speed::Untried; // The same ceiling again, nothing missed.
-    }
+    revertAfterSilence(now);
     const auto kind = command == Command::Link ? Retry::Kind::Link : command == Command::Stream ? Retry::Kind::Long : Retry::Kind::Ordinary;
     retry_.start(kind, speedIndex(uart_.baud()), now,
                  command == Command::Hello ? HelloTimeoutMs : command == Command::Link ? LinkTimeoutMs : TimeoutMs, ceiling_);
     // The caller already has a bus window. Start DMA before the next capture or display flush.
+    sentAt_ = now;
     transferActive_ = transmit(true);
+}
+// Nothing sent for SpeedRevertMs (a stalled loop): the module went back to Baud by itself (protocol.hpp),
+// so the next frame goes there and Link asks for the same ceiling again; nothing counts as missed.
+void Link::revertAfterSilence(uint32_t now) {
+    if (uart_.baud() == Baud || uint32_t(now - sentAt_) < SpeedRevertMs + Retry::RevertMarginMs) return;
+    uart_.speed(Baud);
+    if (pending_ != Command::Link) speed_ = Speed::Untried;
 }
 const char *Link::notice() const { return notice_ == TextId::Count ? nullptr : tr(notice_); }
 void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
@@ -226,7 +231,6 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     const bool autoClock = autoClockPending_;
     autoClockPending_ = false;
     ++statistics_.replies;
-    heardAt_ = now;
     if (state_ == State::On) recovery_.replied(now);
     if (frame.command == Command::Sleep && frame.data[0] == uint8_t(Result::DevelopmentActive)) {
         state_ = State::On;
@@ -442,6 +446,8 @@ void Link::serviceTransfer(uint32_t now, InstrumentUsb &usb) {
     }
     if (retry_.expired(now)) { expire(now, usb); return; }
     if (!retry_.due(now)) return;
+    revertAfterSilence(now);
+    sentAt_ = now;
     transferActive_ = transmit(retry_.full());
 }
 // The reply came at Baud: Link one step lower, or at the same speed again when it ends a verification
@@ -458,7 +464,6 @@ void Link::settleSpeed() {
 // speed is asked for at Baud once the module has returned there, its output kept meanwhile.
 void Link::notHeld(uint32_t now) {
     ++statistics_.notHeld;
-    heardAt_ = now;
     switch (retry_.notHeld(now)) {
     case Retry::Refusal::Park: park(); return;
     case Retry::Refusal::Verify: ++statistics_.verified; break;

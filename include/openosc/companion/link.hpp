@@ -93,6 +93,7 @@ private:
     void serviceStream(uint32_t now, InstrumentUsb &usb, scpi::Engine &engine);
     void serviceTransfer(uint32_t now, InstrumentUsb &usb);
     void missed(uint32_t now);
+    void revertAfterSilence(uint32_t now);
     void expire(uint32_t now, InstrumentUsb &usb);
     // The speed the module answered at after the agreed one was in doubt: kept, or Baud and the next
     // Link one step lower.
@@ -120,7 +121,7 @@ private:
     int8_t zone_ = 0;
     uint8_t ceiling_ = PreferredSpeed; // The Speeds[] index the next Link asks for at most.
     uint8_t best_ = 0;                 // The fastest the module agreed to since the start.
-    uint32_t missedAt_ = 0, heardAt_ = 0; // The last reply ("not held" too).
+    uint32_t missedAt_ = 0, sentAt_ = 0; // The last frame sent.
     Retry retry_;
     uint16_t credit_ = 0;
     // A Stream request until its reply: head and output, from the GUI heap while a session streams.
