@@ -2282,6 +2282,8 @@
             "full": "Orden de bits",
             "short": "Orden bits"
         },
+        "decoder_dshot_bidirectional": "Bidireccional",
+        "decoder_dshot_normal": "Unidireccional",
         "decoder_idle_level": {
             "full": "Nivel de reposo",
             "short": "Nivel reposo"

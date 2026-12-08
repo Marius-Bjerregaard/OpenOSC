@@ -1559,6 +1559,8 @@
         "decoder_parity": "Parité",
         "decoder_stop_bits": "Bits stop",
         "decoder_bit_order": "Ordre bits",
+        "decoder_dshot_bidirectional": "Bidirectionnel",
+        "decoder_dshot_normal": "Unidirectionnel",
         "decoder_idle_level": "Niveau repos",
         "decoder_sda_scl": "SDA / SCL",
         "decoder_sclk_data": "SCLK / données",

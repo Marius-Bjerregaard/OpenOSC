@@ -1407,6 +1407,8 @@
         "decoder_parity": "校验",
         "decoder_stop_bits": "停止位",
         "decoder_bit_order": "位序",
+        "decoder_dshot_bidirectional": "双向",
+        "decoder_dshot_normal": "单向",
         "decoder_idle_level": "空闲电平",
         "decoder_sda_scl": "SDA / SCL",
         "decoder_sclk_data": "SCLK / 数据",
