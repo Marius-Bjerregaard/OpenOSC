@@ -428,9 +428,10 @@ can restart the decoder's LED count while the strip is still shifting data.
 Use at least 20 MS/s to distinguish valid high pulses at any sampling phase.
 
 The IR remote decoder reports `IR`,
-the CSV protocol name `ir` and the event kinds `ir_nec_frame`, `ir_nec_repeat` and
-`ir_fragment`. The full NEC address is in `id_hex`, its width is in `id_bits`,
-and the four bytes as sent are in `data_hex`.
+the CSV protocol name `ir` and the event kinds `ir_nec_frame`, `ir_nec_repeat`,
+`ir_rc5_frame` and `ir_fragment`. The full NEC address is in `id_hex`, its width is in `id_bits`,
+and the four bytes as sent are in `data_hex`. An RC-5 frame has its address in
+`id_hex` and its address and command in `data_hex`.
 Capture the idle-high output of an IR receiver module at 10 kS/s or more.
 
 MDIO reports `MDIO`, the CSV
@@ -481,7 +482,7 @@ and keywords are case-insensitive, in their short or long form.
 | `DEC:UART:STOP 1\|1.5\|2` | stop bits | `1` | UART, RS-232, RS-485, Modbus RTU |
 | `DEC:UART:BITO LSBF\|MSBF` | bit order | `LSBF` | UART, RS-232, RS-485 |
 | `DEC:UART:POL NORM\|INV` | idle high, idle low | `NORM` | UART |
-| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel) |
+| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC, RC-5), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel) |
 | `DEC:RS232:THR <V>` | −25 to 25 V | 0 V | RS-232 |
 | `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512, Modbus RTU |

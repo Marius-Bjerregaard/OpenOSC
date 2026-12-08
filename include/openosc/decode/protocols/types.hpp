@@ -32,6 +32,7 @@ enum Kind : uint8_t {
     IrNecFrame = 0xA0,   // NEC: leader .. tail burst: address and command (field), the bytes as sent.
     IrNecRepeat = 0xA1,  // NEC repeat frame: leader, 2.25 ms, a burst.
     IrFragment = 0xA2,   // Bursts before the record's first leader (Cut) or between frames (Framing).
+    IrRc5Frame = 0xA3,   // RC-5: S1 .. the 14th bit: address, command, toggle (field), address and command.
     MdioFrame = 0xB0,    // Start .. the 16th data bit: PHY, register, op code (field), the data word.
     MdioFragment = 0xB1, // Bits before the record's first idle bit (Cut).
 };
