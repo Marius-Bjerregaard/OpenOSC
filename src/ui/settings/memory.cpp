@@ -11,12 +11,14 @@ namespace {
 constexpr int Top = 46, Pitch = 13, Height = 14;
 constexpr int NameX = 12, NameWidth = 84, Left = 98, Width = 62, Gap = 2, LineWidth = 280;
 constexpr int column(unsigned index) { return Left + int(index) * (Width + Gap); }
-// Kibibytes with one decimal, rounded: "1024.0".
+// Kibibytes with three decimals, rounded: "1023.969". A step is under 1 byte, so a nonzero amount never
+// shows as 0.000 (32 free bytes are "0.031"); the floor keeps that true whatever the rounding.
 struct Kib {
     char text[16];
     explicit Kib(uint32_t bytes) {
-        const unsigned long tenths = static_cast<unsigned long>((uint64_t(bytes) * 10 + 512) / 1024);
-        std::snprintf(text, sizeof text, "%lu.%lu", tenths / 10, tenths % 10);
+        unsigned long thousandths = static_cast<unsigned long>((uint64_t(bytes) * 1000 + 512) / 1024);
+        if (bytes && !thousandths) thousandths = 1;
+        std::snprintf(text, sizeof text, "%lu.%03lu", thousandths / 1000, thousandths % 1000);
     }
     operator const char *() const & { return text; }
     operator const char *() const && = delete;

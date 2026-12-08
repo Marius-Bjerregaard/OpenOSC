@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 #include <unity.h>
 
 using namespace openosc;
@@ -109,6 +110,22 @@ MemoryReport memoryReport(bool heap) {
     if (heap) report.heap = {61160, 23400, 43100, 37760, 30720, 19};
     return report;
 }
+// The fixture's menu colours, on the menu box as ApplicationView::menuFrame puts them: its labels inherit the text colour.
+ui::MenuPalette fixturePalette() {
+    ui::MenuPalette palette;
+    palette.surface = 0x0f172a; palette.frame = 0x334155; palette.text = 0xe2e8f0; palette.secondary = 0x94a3b8;
+    palette.selection = 0x1e293b; palette.accent = 0x38bdf8; palette.track = 0x334155; palette.knob = 0xe2e8f0; palette.knobOn = 0x0f172a;
+    return palette;
+}
+// The texts of the labels drawn in the menu, in drawing order.
+std::vector<std::string> menuTexts() {
+    std::vector<std::string> texts;
+    for (unsigned i = 0; i < lv_obj_get_child_count(menu); ++i) {
+        auto *child = lv_obj_get_child(menu, int32_t(i));
+        if (lv_obj_check_type(child, &lv_label_class)) texts.emplace_back(lv_label_get_text(child));
+    }
+    return texts;
+}
 void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPalette &palette) {
     char where[96];
     for (unsigned row = 0; row < settings.count() || (!settings.count() && row == 0); row += 4) {
@@ -179,6 +196,21 @@ void test_memory_page_accounting() {
     for (unsigned i = 0; i < report.count; ++i) total += report.regions[i].used + report.regions[i].free();
     TEST_ASSERT_EQUAL_UINT32((128u + 1024 + 128 + 32 + 64) * 1024 + 0x1c0000, total);
 
+    // Drawn: AXI's 32 free bytes stay visibly nonzero, a full bank (AHB) reads zero.
+    settings.open(ui::SettingsPage::Memory, ui::SettingsAction::None);
+    lv_obj_clean(menu);
+    ui::SettingsView(menu, fixturePalette()).memory(settings, report);
+    const auto texts = menuTexts();
+    const auto row = [&](const char *name) {
+        for (size_t i = 0; i + 3 < texts.size(); ++i)
+            if (texts[i] == name) return std::vector<std::string>(texts.begin() + long(i) + 1, texts.begin() + long(i) + 4);
+        return std::vector<std::string>();
+    };
+    TEST_ASSERT_TRUE(row("AXI") == (std::vector<std::string>{"1023.969", "0.031", "1024.000"}));
+    TEST_ASSERT_TRUE(row("AHB") == (std::vector<std::string>{"128.000", "0.000", "128.000"}));
+    TEST_ASSERT_TRUE(row("Flash") == (std::vector<std::string>{"1564.094", "227.906", "1792.000"}));
+    lv_obj_clean(menu);
+
     MemoryRegion untouched;
     TEST_ASSERT_FALSE(MemoryRegion::of(untouched, "X", 0x1000, 0x100, 0x1000, 0x1200, 0x1100)); // End past the limit.
     TEST_ASSERT_FALSE(MemoryRegion::of(untouched, "X", 0x1000, 0x100, 0x0f00, 0x1000, 0x1100)); // Origin below the bank.
@@ -190,9 +222,7 @@ void test_memory_page_accounting() {
 }
 
 void test_every_settings_page_in_every_language() {
-    ui::MenuPalette palette;
-    palette.surface = 0x0f172a; palette.frame = 0x334155; palette.text = 0xe2e8f0; palette.secondary = 0x94a3b8;
-    palette.selection = 0x1e293b; palette.accent = 0x38bdf8; palette.track = 0x334155; palette.knob = 0xe2e8f0; palette.knobOn = 0x0f172a;
+    const auto palette = fixturePalette();
     ui::TextDiagnostics::clear();
     for (unsigned l = 0; l < i18n::languageCount(); ++l) {
         TEST_ASSERT_TRUE(i18n::select(uint8_t(l)));
@@ -685,10 +715,12 @@ int main() {
     lv_obj_remove_style_all(menu);
     lv_obj_set_pos(menu, 8, 22);
     lv_obj_set_size(menu, 304, 182);
-    lv_obj_set_style_bg_color(menu, lv_color_hex(0x0f172a), 0);
+    const auto palette = fixturePalette(); // As ApplicationView::menuFrame styles the menu box.
+    lv_obj_set_style_bg_color(menu, lv_color_hex(palette.surface), 0);
     lv_obj_set_style_bg_opa(menu, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(menu, lv_color_hex(palette.frame), 0);
+    lv_obj_set_style_text_color(menu, lv_color_hex(palette.text), 0);
     lv_obj_set_style_border_width(menu, 1, 0);
-    lv_obj_set_style_border_color(menu, lv_color_hex(0x334155), 0);
     lv_obj_set_scrollable(menu, false);
     UNITY_BEGIN();
     RUN_TEST(test_short_settings_path_uses_ascii_ellipsis);
