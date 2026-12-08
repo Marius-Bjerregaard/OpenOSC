@@ -24,7 +24,8 @@ jobs:
       - name: Check out badge data
         uses: actions/checkout@v7
         with:
-          ref: download-badges
+          # Preserve the README URLs while keeping automated updates out of the branch list.
+          ref: refs/tags/download-badges
 
       - name: Count published release downloads
         env:
@@ -56,6 +57,7 @@ jobs:
           if git diff --quiet -- downloads.json; then
             exit 0
           fi
+          previous=$(git rev-parse HEAD)
           git add -- downloads.json
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh release download counts'
-          git push origin HEAD:refs/heads/download-badges
+          git push --force-with-lease="refs/tags/download-badges:$previous" origin HEAD:refs/tags/download-badges
