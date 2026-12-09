@@ -81,7 +81,7 @@ bool Link::workDue(uint32_t now) const {
     return state_ == State::Stopping || queuedCommand_ || int32_t(now - statusAt_) >= 0 ||
            (loadingNetworks_ && !(status_.flags & Flag::Scanning) && networkCount_ < status_.networks && networkCount_ < Networks) ||
            exchangeDue(now) || fileDue(now) || autoClockDue(now) || pairingDue(now) ||
-           awakeDue(now) || (state_ == State::On && loadingKnown_);
+           awakeDue() || (state_ == State::On && loadingKnown_);
 }
 bool Link::deferCapture(uint32_t now) {
     if (state_ == State::Stopping) return true;
@@ -697,7 +697,7 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         launch(Command::DeviceInfo, data, unsigned(info_.encode(data)), now);
         infoDue_ = false;
         infoAt_ = now + InfoSpacingMs;
-    } else if (awakeDue(now)) {
+    } else if (awakeDue()) {
         launch(Command::Awake, &awake_, 1, now);
         awakeDue_ = false;
     } else if (state_ == State::On && loadingKnown_) {

@@ -181,7 +181,7 @@ private:
     KnownNetwork knownList_[KnownNetworks::Capacity]{}, knownNext_[KnownNetworks::Capacity]{};
     unsigned knownCount_ = 0, knownLoaded_ = 0;
     bool loadingKnown_ = false, knownRefused_ = false;
-    bool awakeDue(uint32_t now) const { return awakeDue_ && !awakeRefused_ && awake_ != AwakeUnset && state_ == State::On; }
+    bool awakeDue() const { return awakeDue_ && !awakeRefused_ && awake_ != AwakeUnset && state_ == State::On; }
     bool autoClockPending_ = false;
     bool buzzerAwaitingStatus_ = false;
 };
