@@ -7,12 +7,10 @@
     },
     "strings": {
         "fork_module_firmware": "模块固件",
-        "fork_known_networks": "已知网络",
         "fork_wifi_awake": "Wi-Fi 保持唤醒",
         "fork_always": "始终",
         "fork_saved": "已保存",
         "fork_in_use": "使用中",
-        "fork_no_saved_networks": "没有已保存的网络",
         "fork_bluetooth_pairing": "蓝牙配对：请在手机上输入此 PIN",
         "fork_forget_network": "删除网络",
         "fork_colour_theme": "颜色主题",

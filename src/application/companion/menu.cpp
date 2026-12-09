@@ -40,31 +40,24 @@ void signalValue(int8_t dbm, char *out, size_t size) {
 
 class CompanionRows final : public ui::PropertyList {
 public:
-    // Phone is the fork's QR page, not a list of rows; Known the fork's list of saved networks.
-    enum class Page { Main, Scan, Password, Phone, Known };
-    // Phone, Known, Forget, Update and Awake are the fork's.
-    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Known, Forget, Tcp, Ble, BleSignal, Update, Idle, Awake,
+    // Phone is the fork's QR page: not a list of rows.
+    enum class Page { Main, Scan, Password, Phone };
+    // Phone, Forget, Update and Awake are the fork's.
+    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Forget, Tcp, Ble, BleSignal, Update, Idle, Awake,
                Sync, Zone, Utc, Local,
                Network, Address, ApPassword, Pin, Firmware, Development, MainCount }; // Firmware: the fork's.
 
     const char *title() const override {
-        if (page == Page::Known) return tr(TextId::ForkKnownNetworks);
         return page == Page::Main ? tr(TextId::MsgWirelessModule) : page == Page::Scan ? tr(TextId::MsgWiFiNetworks) : tr(TextId::MsgWiFiPassword);
     }
     const char *notice() const override {
         if (page == Page::Scan) return link().scanning() ? tr(TextId::MsgScanning) : tr(TextId::MsgSelectANetwork);
-        if (page == Page::Known) {
-            if (!link().knownSupported()) return tr(TextId::CompanionUpdateEsp);
-            if (!link().knownCount() && !link().loadingKnown()) return tr(TextId::ForkNoSavedNetworks);
-            return link().knownCount() ? tr(TextId::MsgSelectANetwork) : nullptr;
-        }
         if (link().notice()) return link().notice();
         return link().state() == Link::State::On ? nullptr : tr(TextId::MsgDisconnectSwdDebuggerBeforeEnabling);
     }
     unsigned count() const override {
         if (page == Page::Main) return unsigned(MainCount) - (showDevelopment_ ? 0U : 2U);
-        if (page == Page::Known) return link().knownCount();
-        return page == Page::Scan ? 1 + link().networkCount() : 0U; // The password: the keyboard (ApplicationView::keyboard).
+        return page == Page::Scan ? scanRows() : 0U; // The password: the keyboard (ApplicationView::keyboard).
     }
     Row mainRow(unsigned index) const {
         return Row(index + unsigned(!showDevelopment_ && index >= WirelessSwd));
@@ -72,28 +65,47 @@ public:
     unsigned mainIndex(Row row) const {
         return unsigned(row) - unsigned(!showDevelopment_ && row > WirelessSwd);
     }
-    // The scan page's network on `row` (1 on): the saved ones first, then the others, each in scan order.
-    const Link::Network *scanNetwork(unsigned row, unsigned *index = nullptr) const {
-        if (!row) return nullptr;
-        unsigned seen = 0;
-        for (const bool saved : {true, false})
-            for (unsigned i = 0; i < link().networkCount(); ++i) {
-                const auto *n = link().network(i);
-                if (!n || link().isKnown(n->ssid) != saved || seen++ != row - 1) continue;
-                if (index) *index = i;
-                return n;
-            }
-        return nullptr;
+    // A row of the scan page (1 on): the saved networks first, in the module's order (most recent first),
+    // with their scan entry when in range; then the other networks found, in scan order (fork).
+    struct ScanRow { const Link::KnownNetwork *saved = nullptr; const Link::Network *network = nullptr; unsigned index = 0; };
+    ScanRow scanRow(unsigned row) const {
+        ScanRow found;
+        if (!row) return found;
+        unsigned at = row - 1;
+        if (at < link().knownCount()) {
+            found.saved = link().knownNetwork(at);
+            for (unsigned i = 0; found.saved && i < link().networkCount(); ++i)
+                if (const auto *n = link().network(i); n && !std::strcmp(n->ssid, found.saved->ssid)) {
+                    found.network = n;
+                    found.index = i;
+                    break;
+                }
+            return found;
+        }
+        at -= link().knownCount();
+        for (unsigned i = 0; i < link().networkCount(); ++i) {
+            const auto *n = link().network(i);
+            if (!n || link().isKnown(n->ssid) || at--) continue;
+            found.network = n;
+            found.index = i;
+            break;
+        }
+        return found;
+    }
+    unsigned scanRows() const {
+        unsigned others = 0;
+        for (unsigned i = 0; i < link().networkCount(); ++i)
+            if (const auto *n = link().network(i); n && !link().isKnown(n->ssid)) ++others;
+        return 1 + link().knownCount() + others;
     }
     PropertyKind kind(unsigned row) const override {
-        if (page == Page::Scan || page == Page::Known) return PropertyKind::Action;
+        if (page == Page::Scan) return PropertyKind::Action;
         const auto item = mainRow(row);
         if (item == Power) return PropertyKind::Action;
         if (link().state() != Link::State::On && item != Utc && item != Zone && item != Local && item != Awake) return PropertyKind::Info;
         if (item == Phone) return PropertyKind::Action;
         switch (item) {
         case Wifi: case Idle: case Zone: case Awake: return PropertyKind::Choice;
-        case Known: return link().knownSupported() ? PropertyKind::Action : PropertyKind::Info;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
         case Tcp: case Ble: case Update: return PropertyKind::Toggle;
@@ -104,7 +116,7 @@ public:
     TextId nameId(unsigned row) const override {
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::ForkConnectPhone, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
-            T::CompanionWifiSignal, T::CompanionFindNetworks, T::ForkKnownNetworks, T::ForkForgetNetwork, T::CompanionWifiScpi,
+            T::CompanionWifiSignal, T::CompanionFindNetworks, T::ForkForgetNetwork, T::CompanionWifiScpi,
             T::CompanionBluetooth, T::CompanionBleSignal, T::ForkWirelessUpdate, T::CompanionSleepIdle, T::ForkWifiAwake,
             T::CompanionSyncTime, T::CompanionTimeZone,
             T::CompanionUtc, T::CompanionLocalTime, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::ForkModuleFirmware, T::CompanionDevelopment};
@@ -116,29 +128,24 @@ public:
         return page == Page::Scan && !row ? T::MsgScanAgain : T::Count; // A network's own name: name().
     }
     void name(unsigned row, char *out, size_t size) const override {
-        if (page == Page::Known) {
-            if (const auto *k = link().knownNetwork(row)) utf8::copy(out, size, k->ssid);
-            else if (size) out[0] = '\0';
-            return;
-        }
-        const auto *n = page == Page::Scan ? scanNetwork(row) : nullptr;
-        if (n) utf8::copy(out, size, n->ssid);
+        const auto found = page == Page::Scan ? scanRow(row) : ScanRow{};
+        if (found.saved) utf8::copy(out, size, found.saved->ssid);
+        else if (found.network) utf8::copy(out, size, found.network->ssid);
         else PropertyList::name(row, out, size);
     }
     void value(unsigned row, char *out, size_t size) const override {
         if (size) out[0] = '\0';
         if (page == Page::Scan) {
-            if (const auto *n = scanNetwork(row))
-                i18n::format<TextId::CompanionNetworkSignal>(out, size,
-                    tr(link().isKnown(n->ssid) ? TextId::ForkSaved : n->secure ? TextId::CompanionSecured : TextId::CompanionOpen),
-                    i18n::Integer(n->signal));
-            return;
-        }
-        if (page == Page::Known) {
-            const auto *k = link().knownNetwork(row);
+            const auto found = scanRow(row);
             const auto &status = link().status();
-            const bool inUse = k && k->inUse && status.mode == Mode::Station && status.ip && !std::strcmp(status.ssid, k->ssid);
-            if (k) i18n::copy(out, size, inUse ? TextId::ForkInUse : TextId::ForkSaved);
+            if (found.saved && found.saved->inUse && status.mode == Mode::Station && status.ip &&
+                !std::strcmp(status.ssid, found.saved->ssid))
+                i18n::copy(out, size, TextId::ForkInUse);
+            else if (found.network)
+                i18n::format<TextId::CompanionNetworkSignal>(out, size,
+                    tr(found.saved ? TextId::ForkSaved : found.network->secure ? TextId::CompanionSecured : TextId::CompanionOpen),
+                    i18n::Integer(found.network->signal));
+            else if (found.saved) i18n::copy(out, size, TextId::ForkSaved); // Saved, not in range now.
             return;
         }
         const auto &status = link().status();
@@ -361,9 +368,8 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             showSettings();
             return;
         }
-        const auto back = menu.page == Page::Known ? Menu::Known : Menu::Networks;
         menu.page = Page::Main;
-        navigator_.reset(menu.mainIndex(back));
+        navigator_.reset(menu.mainIndex(Menu::Networks));
     } else if (result == Outcome::Activate) {
         const unsigned row = navigator_.row();
         bool accepted = true;
@@ -384,10 +390,6 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             }
             if (item == Menu::Phone) menu.page = Page::Phone;
             if (item == Menu::WirelessSwd) accepted = link.request(Command::PrepareSwd);
-            if (item == Menu::Known) {
-                accepted = link.loadKnown();
-                if (accepted) { menu.page = Page::Known; navigator_.reset(); }
-            }
             if (item == Menu::Networks) {
                 link.loadKnown(); // The saved ones go first in the list (fork); none: as upstream.
                 accepted = link.request(Command::Scan);
@@ -397,9 +399,11 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             if (item == Menu::Sync) accepted = link.request(Command::Clock);
         } else if (menu.page == Page::Scan) {
             if (!row) accepted = link.request(Command::Scan);
-            else if (const auto *network = menu.scanNetwork(row, &menu.chosenNetwork)) {
-                if (link.isKnown(network->ssid)) { // Saved (fork): its saved password.
-                    accepted = link.joinKnown(network->ssid);
+            else if (const auto found = menu.scanRow(row); found.saved || found.network) {
+                const auto *network = found.network;
+                menu.chosenNetwork = found.index;
+                if (found.saved) { // Saved (fork): its saved password, in range or not.
+                    accepted = link.joinKnown(found.saved->ssid);
                     if (accepted) {
                         companionRestoreMode_ = 0xFF;
                         menu.page = Page::Main;
@@ -415,14 +419,6 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                         navigator_.reset(menu.mainIndex(Menu::Networks));
                     }
                 }
-            }
-        } else if (menu.page == Page::Known) { // A saved network (fork): joined with its saved password.
-            const auto *known = link.knownNetwork(row);
-            accepted = known && link.joinKnown(known->ssid);
-            if (accepted) {
-                companionRestoreMode_ = 0xFF;
-                menu.page = Page::Main;
-                navigator_.reset(menu.mainIndex(Menu::Known));
             }
         }
         if (!accepted) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);

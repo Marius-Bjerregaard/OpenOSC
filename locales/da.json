@@ -7,12 +7,10 @@
     },
     "strings": {
         "fork_module_firmware": "Modul-firmware",
-        "fork_known_networks": "Kendte netværk",
         "fork_wifi_awake": "Wi-Fi vågen",
         "fork_always": "Altid",
         "fork_saved": "Gemt",
         "fork_in_use": "I brug",
-        "fork_no_saved_networks": "Ingen gemte netværk",
         "fork_bluetooth_pairing": "Bluetooth-parring: indtast denne PIN på telefonen",
         "fork_forget_network": "Glem netværk",
         "fork_colour_theme": "Farvetema",

@@ -49,16 +49,6 @@
         "fr": "Appairage Bluetooth : saisissez ce code PIN sur le téléphone",
         "da": "Bluetooth-parring: indtast denne PIN på telefonen"
     },
-    "fork_known_networks": {
-        "en": "Known networks",
-        "de": "Bekannte Netze",
-        "zh-CN": "已知网络",
-        "ru": "Известные сети",
-        "es": "Redes conocidas",
-        "uk": "Відомі мережі",
-        "fr": "Réseaux connus",
-        "da": "Kendte netværk"
-    },
     "fork_wifi_awake": {
         "en": "Wi-Fi awake",
         "de": "WLAN wach",
@@ -98,16 +88,6 @@
         "uk": "Використовується",
         "fr": "Utilisé",
         "da": "I brug"
-    },
-    "fork_no_saved_networks": {
-        "en": "No saved networks",
-        "de": "Keine gespeicherten Netze",
-        "zh-CN": "没有已保存的网络",
-        "ru": "Нет сохранённых сетей",
-        "es": "No hay redes guardadas",
-        "uk": "Немає збережених мереж",
-        "fr": "Aucun réseau enregistré",
-        "da": "Ingen gemte netværk"
     },
     "fork_module_firmware": {
         "en": "Module firmware",

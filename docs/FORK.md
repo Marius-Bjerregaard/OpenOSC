@@ -30,9 +30,8 @@ The details an app needs are in [ble-wifi-setup.md](ble-wifi-setup.md).
   the module's only radio (in the accent colour once a central is linked), and one notice with the
   address or the Bluetooth PIN when the module comes up. When a phone pairs and asks for the PIN,
   the instrument shows it until pairing is done.
-- **Known networks** (Wireless Module menu) lists the networks the module has saved; choosing one joins
-  it with its saved password. In Find networks the saved ones come first, marked Saved, and join
-  without asking for the password.
+- **Find networks** lists the networks the module has saved first (In use, or Saved with the signal
+  when in range), then the others found; choosing a saved one joins it with its saved password.
 - **Wi-Fi awake** (Wireless Module menu; 1 min as shipped, Off, 5, 15, 60 min or Always): how long the
   module's radio stays fully awake after it joins a network. Power save sleeps between beacons, and
   many access points then pass on the mDNS queries for `openosc.local` and Bonjour late or not at
