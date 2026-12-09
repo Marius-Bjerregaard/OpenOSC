@@ -21,3 +21,11 @@ else()
     endif()
 endif()
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)
+# The module's version as the instrument and the web admin show it (fork): VERSION, and the fork's build
+# number when its CI sets OPENOSC_FORK_BUILD (scripts/build.py checks the same variable for the instrument).
+idf_build_get_property(openosc_project_version PROJECT_VER)
+set(openosc_module_version "${openosc_project_version}")
+if(NOT "$ENV{OPENOSC_FORK_BUILD}" STREQUAL "")
+    string(APPEND openosc_module_version " $ENV{OPENOSC_FORK_BUILD}")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE "OPENOSC_MODULE_VERSION=\"${openosc_module_version}\"")

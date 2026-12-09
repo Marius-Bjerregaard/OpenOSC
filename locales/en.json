@@ -6,6 +6,7 @@
         "english": "English"
     },
     "strings": {
+        "fork_module_firmware": "Module firmware",
         "fork_known_networks": "Known networks",
         "fork_wifi_awake": "Wi-Fi awake",
         "fork_always": "Always",

@@ -77,6 +77,10 @@ public:
     const KnownNetwork *knownNetwork(unsigned index) const { return index < knownCount_ ? knownList_ + index : nullptr; }
     bool isKnown(const char *ssid) const;
     bool joinKnown(const char *ssid);
+    // The module's firmware version (fork, Command::ModuleVersion), asked once after each wake: empty
+    // until it answers; moduleVersionRefused(): a module from before the command.
+    const char *moduleVersion() const { return moduleVersion_; }
+    bool moduleVersionRefused() const { return versionRefused_; }
     // The instrument's model, firmware and battery, for the module's Bluetooth services: sent after
     // each wake and when they change (at most every InfoSpacingMs).
     void deviceInfo(const DeviceInfo &info) {
@@ -181,6 +185,8 @@ private:
     KnownNetwork knownList_[KnownNetworks::Capacity]{}, knownNext_[KnownNetworks::Capacity]{};
     unsigned knownCount_ = 0, knownLoaded_ = 0;
     bool loadingKnown_ = false, knownRefused_ = false;
+    char moduleVersion_[32]{};
+    bool versionDue_ = false, versionRefused_ = false;
     bool awakeDue() const { return awakeDue_ && !awakeRefused_ && awake_ != AwakeUnset && state_ == State::On; }
     bool autoClockPending_ = false;
     bool buzzerAwaitingStatus_ = false;

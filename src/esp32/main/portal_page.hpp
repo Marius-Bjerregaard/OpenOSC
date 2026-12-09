@@ -111,6 +111,7 @@ inline constexpr char SettingsEnd[] = R"html(
 </section>
 <section id="firmware" aria-labelledby="firmware-heading">
 <h2 id="firmware-heading">)html" OPENOSC_COMPANION_CHIP R"html( Update</h2>
+<p class="hint">Installed: OpenOSC )html" OPENOSC_MODULE_VERSION R"html(</p>
 <p class="hint update-target">Update the )html" OPENOSC_COMPANION_CHIP R"html( Wireless Module here. To update the instrument, use OpenOSC Recovery on the instrument.</p>
 )html";
 

@@ -6,6 +6,7 @@
         "english": "Simplified Chinese"
     },
     "strings": {
+        "fork_module_firmware": "模块固件",
         "fork_known_networks": "已知网络",
         "fork_wifi_awake": "Wi-Fi 保持唤醒",
         "fork_always": "始终",

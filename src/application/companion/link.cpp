@@ -81,7 +81,7 @@ bool Link::workDue(uint32_t now) const {
     return state_ == State::Stopping || queuedCommand_ || int32_t(now - statusAt_) >= 0 ||
            (loadingNetworks_ && !(status_.flags & Flag::Scanning) && networkCount_ < status_.networks && networkCount_ < Networks) ||
            exchangeDue(now) || fileDue(now) || autoClockDue(now) || pairingDue(now) ||
-           awakeDue() || (state_ == State::On && loadingKnown_);
+           awakeDue() || (state_ == State::On && (loadingKnown_ || (versionDue_ && !versionRefused_)));
 }
 bool Link::deferCapture(uint32_t now) {
     if (state_ == State::Stopping) return true;
@@ -112,6 +112,9 @@ bool Link::begin() {
     pairingAt_ = 0;
     awakeDue_ = true; // The module starts with its default after each wake.
     awakeRefused_ = knownRefused_ = loadingKnown_ = false;
+    versionDue_ = true; // The module may have been updated while asleep.
+    versionRefused_ = false;
+    moduleVersion_[0] = '\0';
     ++revision_;
     return true;
 }
@@ -277,6 +280,17 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         return;
     }
     if (frame.data[0] == uint8_t(Result::Sleeping)) { finish(usb, State::Off, TextId::MsgCompanionAsleepAfterInactivity); return; }
+    if (frame.command == Command::ModuleVersion) { // Not known to an older module (Failed): the menu says so.
+        if (frame.data[0] != uint8_t(Result::Ok)) versionRefused_ = true;
+        else {
+            const unsigned size = std::min<unsigned>(frame.size - 1, sizeof moduleVersion_ - 1);
+            std::memcpy(moduleVersion_, frame.data + 1, size);
+            moduleVersion_[size] = '\0';
+        }
+        versionDue_ = false;
+        ++revision_;
+        return;
+    }
     if (frame.command == Command::Awake) { // Not known to an older module (Failed): not sent again.
         if (frame.data[0] != uint8_t(Result::Ok)) awakeRefused_ = true;
         return;
@@ -697,6 +711,8 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         launch(Command::DeviceInfo, data, unsigned(info_.encode(data)), now);
         infoDue_ = false;
         infoAt_ = now + InfoSpacingMs;
+    } else if (state_ == State::On && versionDue_ && !versionRefused_) {
+        launch(Command::ModuleVersion, nullptr, 0, now);
     } else if (awakeDue()) {
         launch(Command::Awake, &awake_, 1, now);
         awakeDue_ = false;

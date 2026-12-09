@@ -6,6 +6,7 @@
         "english": "Danish"
     },
     "strings": {
+        "fork_module_firmware": "Modul-firmware",
         "fork_known_networks": "Kendte netværk",
         "fork_wifi_awake": "Wi-Fi vågen",
         "fork_always": "Altid",

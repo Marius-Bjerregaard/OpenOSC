@@ -108,5 +108,15 @@
         "uk": "Немає збережених мереж",
         "fr": "Aucun réseau enregistré",
         "da": "Ingen gemte netværk"
+    },
+    "fork_module_firmware": {
+        "en": "Module firmware",
+        "de": "Modul-Firmware",
+        "zh-CN": "模块固件",
+        "ru": "Прошивка модуля",
+        "es": "Firmware del módulo",
+        "uk": "Прошивка модуля",
+        "fr": "Firmware du module",
+        "da": "Modul-firmware"
     }
 }

@@ -22,6 +22,7 @@
 #include "watchdog.hpp"
 #include "swd/pins.h"
 #include "swd/swd_service.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include "freertos/task.h"
@@ -219,7 +220,8 @@ public:
                                                                       : frame.command != Command::Exchange &&
                                                                         frame.command != Command::DeviceInfo &&
                                                                         frame.command != Command::Pairing &&
-                                                                        frame.command != Command::Awake;
+                                                                        frame.command != Command::Awake &&
+                                                                        frame.command != Command::ModuleVersion;
                     if (frame.command == Command::Sleep && !frame.size && !network_.developmentEnabled()) sleepTimer.request(now);
                     else if (user) sleepTimer.activity(now);
                     if (sleepTimer.pending()) reply_.data[0] = uint8_t(Result::Sleeping);
@@ -496,6 +498,13 @@ private:
             ok = r.size == 0;
             if (ok) { reply_.data[1] = bluetooth_.pairing() ? 1 : 0; reply_.size = 2; }
             break;
+        case Command::ModuleVersion: { // For the instrument's Wireless Module menu.
+            constexpr char version[] = OPENOSC_MODULE_VERSION;
+            const size_t size = std::min(sizeof version - 1, sizeof reply_.data - 1);
+            ok = r.size == 0;
+            if (ok) { std::memcpy(reply_.data + 1, version, size); reply_.size = uint8_t(1 + size); }
+            break;
+        }
         case Command::Awake: // The instrument's setting, after each wake.
             ok = r.size == 1 && awakeValid(r.data[0]);
             if (ok) network_.awakeMinutes(r.data[0]);

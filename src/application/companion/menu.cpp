@@ -45,7 +45,7 @@ public:
     // Phone, Known, Forget, Update and Awake are the fork's.
     enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Known, Forget, Tcp, Ble, BleSignal, Update, Idle, Awake,
                Sync, Zone, Utc, Local,
-               Network, Address, ApPassword, Pin, Development, MainCount };
+               Network, Address, ApPassword, Pin, Firmware, Development, MainCount }; // Firmware: the fork's.
 
     const char *title() const override {
         if (page == Page::Known) return tr(TextId::ForkKnownNetworks);
@@ -107,7 +107,7 @@ public:
             T::CompanionWifiSignal, T::CompanionFindNetworks, T::ForkKnownNetworks, T::ForkForgetNetwork, T::CompanionWifiScpi,
             T::CompanionBluetooth, T::CompanionBleSignal, T::ForkWirelessUpdate, T::CompanionSleepIdle, T::ForkWifiAwake,
             T::CompanionSyncTime, T::CompanionTimeZone,
-            T::CompanionUtc, T::CompanionLocalTime, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
+            T::CompanionUtc, T::CompanionLocalTime, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::ForkModuleFirmware, T::CompanionDevelopment};
         if (page == Page::Main) {
             if (row >= count()) return T::Count;
             const auto item = mainRow(row);
@@ -173,6 +173,10 @@ public:
             case Development:
                 if (!status.developmentAvailable) i18n::copy(out, size, TextId::CompanionUpdateEsp);
                 else PropertyList::value(row, out, size);
+                break;
+            case Firmware:
+                if (link().moduleVersionRefused()) i18n::copy(out, size, TextId::CompanionUpdateEsp);
+                else std::snprintf(out, size, "%s", link().moduleVersion());
                 break;
             case Pin:
                 if (status.flags & Flag::Ble) std::snprintf(out, size, "%06lu", (unsigned long)status.pin);

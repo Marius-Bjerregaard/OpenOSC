@@ -11,6 +11,11 @@
 #error "The OpenOSC Wireless Module supports ESP32-C3 and ESP32-S3."
 #endif
 
+// The module's version with the fork's build number (main/CMakeLists.txt), as the instrument shows it.
+#ifndef OPENOSC_MODULE_VERSION
+#define OPENOSC_MODULE_VERSION "unknown"
+#endif
+
 namespace openosc::companion {
 inline constexpr esp_chip_id_t ChipId = static_cast<esp_chip_id_t>(CONFIG_IDF_FIRMWARE_CHIP_ID);
 }

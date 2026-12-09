@@ -6,6 +6,7 @@
         "english": "Russian"
     },
     "strings": {
+        "fork_module_firmware": "Прошивка модуля",
         "fork_known_networks": "Известные сети",
         "fork_wifi_awake": "Wi-Fi без сна",
         "fork_always": "Всегда",

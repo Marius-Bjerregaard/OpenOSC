@@ -28,7 +28,8 @@ enum class Command : uint8_t {
     // Awake: {minutes} (awake.hpp): how long Wi-Fi stays fully awake after it joins; sent after each wake.
     // Known: {index}. Reply {Ok, count, index, 1 if it is the network in use, its name} for a saved network,
     // or {Ok, count} past the last. JoinKnown: {name}: joins a saved network with its saved password.
-    DeviceInfo = 0xE0, Forget, Pairing, Awake, Known, JoinKnown
+    // ModuleVersion: no data. Reply {Ok, the module's version text, such as "0.23.20 m22"}.
+    DeviceInfo = 0xE0, Forget, Pairing, Awake, Known, JoinKnown, ModuleVersion
 };
 // Link: request {LinkVersion, speed index}, reply {result, LinkVersion, speed index}, at the speed the
 // link runs at. A module that does not know it, or the index, answers Failed (the instrument then asks

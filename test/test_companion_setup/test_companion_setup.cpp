@@ -285,6 +285,7 @@ void test_fork_commands_keep_clear_of_upstreams_numbers() {
     TEST_ASSERT_EQUAL_HEX8(0xE3, uint8_t(openosc::companion::Command::Awake));
     TEST_ASSERT_EQUAL_HEX8(0xE4, uint8_t(openosc::companion::Command::Known));
     TEST_ASSERT_EQUAL_HEX8(0xE5, uint8_t(openosc::companion::Command::JoinKnown));
+    TEST_ASSERT_EQUAL_HEX8(0xE6, uint8_t(openosc::companion::Command::ModuleVersion));
     TEST_ASSERT_TRUE(uint8_t(openosc::companion::Command::Stream) < 0xE0);
 }
 void test_awake_time_after_joining() {
