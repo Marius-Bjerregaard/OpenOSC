@@ -55,6 +55,8 @@ public:
     // The notice in the language in force when it is read (a language change applies to it); null: none.
     const char *notice() const;
     bool waitingForCapture() const { return waitingForCapture_; }
+    // A Bluetooth central waits for the PIN (fork, Command::Pairing): the instrument shows it meanwhile.
+    bool pairing() const { return pairing_ && state_ == State::On && (status_.flags & Flag::Ble); }
     // The instrument's model, firmware and battery, for the module's Bluetooth services: sent after
     // each wake and when they change (at most every InfoSpacingMs).
     void deviceInfo(const DeviceInfo &info) {
@@ -87,6 +89,7 @@ private:
     bool fileDue(uint32_t now) const;
     bool autoClockDue(uint32_t now) const;
     bool workDue(uint32_t now) const;
+    bool pairingDue(uint32_t now) const;
     bool begin();
     void restart(InstrumentUsb &usb);
     void pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engine &engine);
@@ -149,6 +152,9 @@ private:
     DeviceInfo info_{};
     uint32_t infoAt_ = 0;
     bool infoDue_ = false, infoRefused_ = false; // Refused: a module without Command::DeviceInfo.
+    static constexpr uint32_t PairingSpacingMs = 1000;
+    uint32_t pairingAt_ = 0;
+    bool pairing_ = false, pairingRefused_ = false; // Refused: a module without Command::Pairing.
     bool autoClockPending_ = false;
     bool buzzerAwaitingStatus_ = false;
 };

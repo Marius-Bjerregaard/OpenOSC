@@ -6,6 +6,7 @@
         "english": "Ukrainian"
     },
     "strings": {
+        "fork_bluetooth_pairing": "Сполучення Bluetooth: введіть цей PIN на телефоні",
         "fork_forget_network": "Забути мережу",
         "fork_colour_theme": "Колірна тема",
         "fork_connect_phone": "Підключити телефон",

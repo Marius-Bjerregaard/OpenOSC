@@ -56,6 +56,9 @@ bool Link::fileDue(uint32_t now) const {
 bool Link::autoClockDue(uint32_t now) const {
     return !utc_ && (status_.flags & Flag::TimeValid) && (!autoClockAt_ || uint32_t(now - autoClockAt_) >= 5000);
 }
+bool Link::pairingDue(uint32_t now) const {
+    return !pairingRefused_ && state_ == State::On && (status_.flags & Flag::Ble) && int32_t(now - pairingAt_) >= 0;
+}
 bool Link::workDue(uint32_t now) const {
     if (state_ == State::Off || state_ == State::Unavailable || state_ == State::Debug) return false;
     if (wakePending_ || pulsing_) return true;
@@ -63,7 +66,7 @@ bool Link::workDue(uint32_t now) const {
     if (state_ == State::Starting) return int32_t(now - deadline_) >= 0;
     return state_ == State::Stopping || queuedCommand_ || int32_t(now - statusAt_) >= 0 ||
            (loadingNetworks_ && !(status_.flags & Flag::Scanning) && networkCount_ < status_.networks && networkCount_ < Networks) ||
-           exchangeDue(now) || fileDue(now) || autoClockDue(now);
+           exchangeDue(now) || fileDue(now) || autoClockDue(now) || pairingDue(now);
 }
 bool Link::deferCapture(uint32_t now) {
     if (state_ == State::Stopping) return true;
@@ -90,6 +93,8 @@ bool Link::begin() {
     wakePending_ = true;
     infoDue_ = true; // The module starts without it after each wake.
     infoRefused_ = false;
+    pairing_ = pairingRefused_ = false;
+    pairingAt_ = 0;
     ++revision_;
     return true;
 }
@@ -255,6 +260,12 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         return;
     }
     if (frame.data[0] == uint8_t(Result::Sleeping)) { finish(usb, State::Off, TextId::MsgCompanionAsleepAfterInactivity); return; }
+    if (frame.command == Command::Pairing) { // Not known to an older module (Failed): not asked again.
+        const bool waiting = frame.data[0] == uint8_t(Result::Ok) && frame.size >= 2 && frame.data[1];
+        if (frame.data[0] != uint8_t(Result::Ok)) pairingRefused_ = true;
+        if (waiting != pairing_) { pairing_ = waiting; ++revision_; }
+        return;
+    }
     if (frame.command == Command::DeviceInfo) { // Not known to an older module (Failed): not sent again.
         if (frame.data[0] != uint8_t(Result::Ok)) infoRefused_ = true;
         return;
@@ -637,6 +648,9 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         launch(Command::DeviceInfo, data, unsigned(info_.encode(data)), now);
         infoDue_ = false;
         infoAt_ = now + InfoSpacingMs;
+    } else if (pairingDue(now)) {
+        launch(Command::Pairing, nullptr, 0, now);
+        pairingAt_ = now + PairingSpacingMs;
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
                               IncludeBuzzer | IncludeBuzzerHold |

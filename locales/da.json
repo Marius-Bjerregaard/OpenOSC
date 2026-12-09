@@ -6,6 +6,7 @@
         "english": "Danish"
     },
     "strings": {
+        "fork_bluetooth_pairing": "Bluetooth-parring: indtast denne PIN på telefonen",
         "fork_forget_network": "Glem netværk",
         "fork_colour_theme": "Farvetema",
         "fork_connect_phone": "Forbind telefon",

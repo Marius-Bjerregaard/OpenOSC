@@ -217,7 +217,8 @@ public:
                     reply_ = {frame.sequence, frame.command, 1, {uint8_t(Result::Ok)}};
                     const bool user = frame.command == Command::Status ? (frame.size == 1 && (frame.data[0] & UserActivity))
                                                                       : frame.command != Command::Exchange &&
-                                                                        frame.command != Command::DeviceInfo;
+                                                                        frame.command != Command::DeviceInfo &&
+                                                                        frame.command != Command::Pairing;
                     if (frame.command == Command::Sleep && !frame.size && !network_.developmentEnabled()) sleepTimer.request(now);
                     else if (user) sleepTimer.activity(now);
                     if (sleepTimer.pending()) reply_.data[0] = uint8_t(Result::Sleeping);
@@ -490,6 +491,10 @@ private:
             if (ok) bluetooth_.deviceInfo(info);
             break;
         }
+        case Command::Pairing: // The instrument shows the PIN while a central waits for it.
+            ok = r.size == 0;
+            if (ok) { reply_.data[1] = bluetooth_.pairing() ? 1 : 0; reply_.size = 2; }
+            break;
         case Command::Forget: // From the instrument's menu: Bluetooth takes over at once when it was chosen.
             ok = r.size == 0 && !portal_.updating() && forgetNetwork(nullptr, now);
             if (ok && network_.mode() == Mode::Off && network_.preference().ble) enableBluetooth();

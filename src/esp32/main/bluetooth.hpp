@@ -35,6 +35,9 @@ public:
     // The instrument's model, firmware and battery, served by the standard Device Information and
     // Battery services (readable without pairing).
     void deviceInfo(const DeviceInfo &info);
+    // A central asked for the passkey and has not finished pairing (fork, Command::Pairing): at most
+    // PairingShowMs after it asked.
+    bool pairing() const;
 private:
     static int infoAccess(uint16_t, uint16_t, ble_gatt_access_ctxt *, void *);
     static int wifiAccess(uint16_t, uint16_t, ble_gatt_access_ctxt *, void *);
@@ -69,6 +72,8 @@ private:
     ble_npl_event advertiseEvent_{};
     uint16_t notify_ = 0, wifiNotify_ = 0, batteryLevel_ = 0;
     std::atomic<bool> wifiSubscribed_{false};
+    static constexpr uint32_t PairingShowMs = 30000;
+    std::atomic<uint32_t> pairingUntil_{0}; // nowMs() until which a pairing waits for its PIN; 0: none.
     portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED; // wifiRequest_ and info_, between the host task and the main loop.
     WifiRequest wifiRequest_{};
     DeviceInfo info_{};

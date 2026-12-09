@@ -6,6 +6,7 @@
         "english": "Simplified Chinese"
     },
     "strings": {
+        "fork_bluetooth_pairing": "蓝牙配对：请在手机上输入此 PIN",
         "fork_forget_network": "删除网络",
         "fork_colour_theme": "颜色主题",
         "fork_connect_phone": "连接手机",

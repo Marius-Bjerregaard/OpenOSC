@@ -23,7 +23,9 @@ enum class Command : uint8_t {
     // (device_info.hpp); the instrument stops sending it to a module that refuses it.
     // Forget: no data. The Wi-Fi network in use (or the one kept for use) is forgotten and Wi-Fi turns off;
     // the next saved network, if any, is the one for the next start.
-    DeviceInfo = 0xE0, Forget
+    // Pairing: no data. Reply {Ok, 1 while a Bluetooth central waits for the PIN, else 0}; the instrument
+    // shows the PIN meanwhile. Not user activity: the module's idle timer is not reset by it.
+    DeviceInfo = 0xE0, Forget, Pairing
 };
 // Link: request {LinkVersion, speed index}, reply {result, LinkVersion, speed index}, at the speed the
 // link runs at. A module that does not know it, or the index, answers Failed (the instrument then asks

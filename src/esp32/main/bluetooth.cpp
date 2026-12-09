@@ -218,8 +218,13 @@ void Bluetooth::connectBridge(uint16_t handle) {
 void Bluetooth::unsubscribe(uint16_t handle) {
     if (subscriber_.compare_exchange_strong(handle, BLE_HS_CONN_HANDLE_NONE)) bridge_.close(Bridge::Owner::Ble);
 }
+bool Bluetooth::pairing() const {
+    const uint32_t until = pairingUntil_.load();
+    return until && enabled_ && int32_t(until - nowMs()) > 0;
+}
 void Bluetooth::connectionEnded(uint16_t handle) {
     unsubscribe(handle);
+    pairingUntil_ = 0;
     wifiSubscribed_ = false; // The fork's Wi-Fi setup service: one central at a time.
     if (handle_.compare_exchange_strong(handle, BLE_HS_CONN_HANDLE_NONE)) {
         rssi_ = SignalUnavailable;
@@ -277,10 +282,14 @@ int Bluetooth::event(ble_gap_event *e, void *context) {
         }
         break;
     }
-    case BLE_GAP_EVENT_ENC_CHANGE: self.connectBridge(e->enc_change.conn_handle); break;
+    case BLE_GAP_EVENT_ENC_CHANGE: // Paired (or refused): the PIN is no longer needed.
+        self.pairingUntil_ = 0;
+        self.connectBridge(e->enc_change.conn_handle);
+        break;
     case BLE_GAP_EVENT_REPEAT_PAIRING: return self.repeatPairing(e->repeat_pairing.conn_handle);
     case BLE_GAP_EVENT_PASSKEY_ACTION:
         if (e->passkey.params.action == BLE_SM_IOACT_DISP) {
+            self.pairingUntil_ = (nowMs() + PairingShowMs) | 1; // Never 0, which means none.
             ble_sm_io io{};
             io.action = BLE_SM_IOACT_DISP; io.passkey = self.passkey_;
             ble_sm_inject_io(e->passkey.conn_handle, &io);

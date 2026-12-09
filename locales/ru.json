@@ -6,6 +6,7 @@
         "english": "Russian"
     },
     "strings": {
+        "fork_bluetooth_pairing": "Сопряжение Bluetooth: введите этот PIN на телефоне",
         "fork_forget_network": "Забыть сеть",
         "fork_colour_theme": "Цветовая тема",
         "fork_connect_phone": "Подключить телефон",

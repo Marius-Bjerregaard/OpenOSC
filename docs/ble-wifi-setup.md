@@ -36,7 +36,8 @@ The module advertises as `OpenOSC-XXXXXX` with four services besides GAP/GATT:
 | Battery | `0x180F` | Battery level |
 
 Pairing uses the 6-digit PIN that the instrument shows (Settings > Wireless Module > BLE PIN, and in
-the start-up notice). iOS starts pairing at the first protected read or write. An iPhone that knew
+the start-up notice). While a phone waits for it, the instrument also puts the PIN on screen by itself
+until pairing ends (at most 30 s; module and instrument of this fork, Command::Pairing). iOS starts pairing at the first protected read or write. An iPhone that knew
 the module before this fork caches its old services: forget the device in iOS Settings > Bluetooth once.
 
 ### Device Information (`0x180A`), readable without pairing

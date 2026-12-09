@@ -368,8 +368,8 @@ namespace {
 // One notice after the module comes up (the network and address, or Bluetooth and its PIN), so the
 // user sees how the instrument can be reached without opening the menu (fork).
 struct WirelessAnnouncement {
-    bool armed = false, wasOn = false;
-    uint32_t until = 0;
+    bool armed = false, wasOn = false, pairingShown = false;
+    uint32_t until = 0, pairingAt = 0;
 } announcement;
 }
 void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine) {
@@ -406,6 +406,20 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
             else std::snprintf(text, sizeof text, "Bluetooth  PIN %06lu", (unsigned long)status.pin);
             view_.notify(Tooltip::Done, text, now);
             announcement.armed = false;
+        }
+        // The PIN while a phone pairs (fork): renewed before the notice times out, gone once it is done.
+        if (link.pairing()) {
+            if (!announcement.pairingShown || int32_t(now - announcement.pairingAt) >= 2000) {
+                char text[128];
+                std::snprintf(text, sizeof text, "%s\nPIN %06lu", tr(TextId::ForkBluetoothPairing), (unsigned long)status.pin);
+                view_.notify(Tooltip::Critical, text, now, ApplicationView::Notice::Pairing);
+                announcement.pairingShown = true;
+                announcement.pairingAt = now;
+                announcement.armed = false; // The PIN is on screen already.
+            }
+        } else if (announcement.pairingShown) {
+            view_.dismissNotice(ApplicationView::Notice::Pairing);
+            announcement.pairingShown = false;
         }
     }
     if (panel_ != Panel::Companion && !link.needsService(now)) return;

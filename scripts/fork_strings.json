@@ -38,5 +38,15 @@
         "uk": "Забути мережу",
         "fr": "Oublier le réseau",
         "da": "Glem netværk"
+    },
+    "fork_bluetooth_pairing": {
+        "en": "Bluetooth pairing: enter this PIN on the phone",
+        "de": "Bluetooth-Kopplung: diese PIN am Telefon eingeben",
+        "zh-CN": "蓝牙配对：请在手机上输入此 PIN",
+        "ru": "Сопряжение Bluetooth: введите этот PIN на телефоне",
+        "es": "Emparejamiento Bluetooth: introduce este PIN en el teléfono",
+        "uk": "Сполучення Bluetooth: введіть цей PIN на телефоні",
+        "fr": "Appairage Bluetooth : saisissez ce code PIN sur le téléphone",
+        "da": "Bluetooth-parring: indtast denne PIN på telefonen"
     }
 }

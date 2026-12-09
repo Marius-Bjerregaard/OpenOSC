@@ -28,7 +28,8 @@ The details an app needs are in [ble-wifi-setup.md](ble-wifi-setup.md).
 
 - **Status bar**: upstream's Wi-Fi glyph, which the fork swaps for a Bluetooth one while Bluetooth is
   the module's only radio (in the accent colour once a central is linked), and one notice with the
-  address or the Bluetooth PIN when the module comes up.
+  address or the Bluetooth PIN when the module comes up. When a phone pairs and asks for the PIN,
+  the instrument shows it until pairing is done.
 - **Wireless Module menu**: Forget network forgets the Wi-Fi network in use and turns Wi-Fi off (the
   app can list and forget the others). Connect phone shows a QR code (joins the module's access point, or opens
   the web admin in Station mode), and Wireless update. The Wi-Fi password is typed on upstream's
