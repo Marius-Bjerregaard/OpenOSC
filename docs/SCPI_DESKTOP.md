@@ -168,6 +168,8 @@ waveform settings in place. The record is released after staging, so use `WAV:FR
 read measurements or raw samples tied to the frame just received. A preview uses the
 workspace shared with `WAV:MEAS?`, and a busy workspace yields `NAN` with `-200`.
 
+## Wireless Module commands
+
 `SYST:WIRE:STAT?` reports the GPIO link to the Wireless Module. The comma-separated fields
 are baud (0 when the link is off), transactions, accepted replies,
 missing replies, interrupted transactions, DMA faults, stream requests, stream output
@@ -175,6 +177,14 @@ bytes, legacy exchange output bytes, SCPI input bytes, speed fallbacks, full req
 retries, aborted SCPI sessions, requests missing from the module's reply cache,
 streams saved for retry after a rate change, and confirmations requested at 500 kbaud before replay.
 Counters accumulate since the instrument started.
+
+`SYST:WIRE:BUZZ <frequency_hz>,<duration_ms>[,<frequency_hz>,<duration_ms>...]` queues a melody on GPIO1 of a supported Wireless Module. An active link is required. Each melody contains up to 16 notes or rests. Frequencies are integers from 100 to 8000 Hz, with `0` for a rest. Durations are integers from 10 to 5000 ms. A new melody replaces the current one, and `SYST:WIRE:BUZZ:STOP` stops it.
+
+`SYST:WIRE:BUZZ?` returns `available,playing` as two `0` or `1` values from the latest link status. A rest and a held diode-test tone both count as playback. Automatic playback can resume after `SYST:WIRE:BUZZ:STOP` while the probes stay shorted. The instrument returns `0,0` when the link is off or the module firmware lacks buzzer support.
+
+```text
+SYST:WIRE:BUZZ 440,180,0,60,659,220,880,380
+```
 
 `SYST:WIRE:RSSI?` returns the latest Wi-Fi and BLE receive levels in dBm, then the number of
 clients associated with the module in Access Point mode. In Station mode the Wi-Fi level is
@@ -418,10 +428,16 @@ can restart the decoder's LED count while the strip is still shifting data.
 Use at least 20 MS/s to distinguish valid high pulses at any sampling phase.
 
 The IR remote decoder reports `IR`,
-the CSV protocol name `ir` and the event kinds `ir_nec_frame`, `ir_nec_repeat` and
-`ir_fragment`. The full NEC address is in `id_hex`, its width is in `id_bits`,
-and the four bytes as sent are in `data_hex`.
-Capture the idle-high output of an IR receiver module at 10 kS/s or more.
+the CSV protocol name `ir` and the event kinds `ir_nec_frame`, `ir_nec_repeat`,
+`ir_rc5_frame`, `ir_rc6_frame` and `ir_fragment`. The full NEC address is in `id_hex`, its width is in `id_bits`,
+and the four bytes as sent are in `data_hex`. An RC-5 frame has its address in
+`id_hex` and its address and command in `data_hex`, and so has an RC-6 frame of mode 0.
+An RC-6 frame of another mode stores its data as bytes in `data_hex` and its
+bit count in the seven low bits of `aux_hex`. The RC-6 Detail view shows the
+toggle from the frame header. Microsoft MCE remotes put their toggle in the
+data instead.
+Capture the idle-high output of an IR receiver module at 10 kS/s or more; RC-6 has the
+shortest bursts (444 us) and is read more reliably at 20 kS/s or more.
 
 MDIO reports `MDIO`, the CSV
 protocol name `mdio` and the event kinds `mdio_frame` and `mdio_fragment`: the PHY
@@ -429,6 +445,21 @@ address is in `id_hex`, read or write in `rw`, the data word in `data_hex`, and 
 read `ack` or `no_response` in `ack`. `DEC:UART:SOUR` chooses MDC's channel.
 MDIO uses the other channel. Frames carry `?` until the decoder sees a full
 32-bit preamble. Clause 45 fields are displayed by position.
+
+The single-ended serial and motor-signal decoders report these CSV events.
+
+| Protocol | Event kinds | Frame fields |
+| --- | --- | --- |
+| MAVLink v1/v2 | `mavlink_frame`, `mavlink_fragment` | Message ID in `id_hex`, payload bytes in `data_hex`. The CRC is checked for messages with a known CRC seed. |
+| SBUS | `sbus_frame`, `sbus_fragment` | Up to 16 channel values in `data_hex`, each written as four hexadecimal digits. |
+| CRSF | `crsf_frame`, `crsf_fragment` | Frame type in `id_hex`, payload bytes in `data_hex`, CRC-8 result in `crc_state`. |
+| DShot | `dshot_frame`, `dshot_fragment`, `dshot_telemetry` | The 11-bit command value or 12-bit telemetry value in `id_hex`. |
+
+MAVLink uses the shared UART baud rate and polarity with fixed 8N1 framing.
+CRSF uses 420 kbaud, fixed 8N1 framing and the shared UART polarity.
+SBUS uses 100 kbaud and 8E2. Use `DEC:SBUS:POL` to choose the signal's idle level.
+DShot detects the bit rate from the capture. Select bidirectional mode to
+decode the ESC's telemetry replies.
 
 A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
 DMX512 or Modbus RTU is AC coupled.
@@ -444,7 +475,7 @@ was being edited on the instrument at that moment, the edit is discarded.
 
 | Command | Result |
 | --- | --- |
-| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`. |
+| `DEC:PROT <name>` | Select a protocol and switch the decoder on. The names are `UART`, `I2C`, `SPI`, `LIN`, `CAN`, `CANFD`, `RS232`, `RS485`, `DMX512`, `ONEWIRE`, `MODBUS`, `WS2812`, `IR`, `MDIO`, `MAVLINK`, `SBUS`, `CRSF`, `DSHOT`. |
 | `DEC:PROT OFF` | Switch the decoder off. The protocol and all of its settings are kept. |
 | `DEC:STAT ON\|OFF` | Switch the decoder on with the protocol it last used, or off. `1` and `0` also work. |
 | `DEC:STAT?` | `1` while the decoder is on, `0` while it is off. |
@@ -465,13 +496,15 @@ and keywords are case-insensitive, in their short or long form.
 
 | Command | Range | Default | Used by |
 | --- | --- | --- | --- |
-| `DEC:UART:BAUD <n>` | 50 to 20000000 baud | 115200 | UART, RS-232, RS-485, Modbus RTU |
+| `DEC:UART:BAUD <n>` | 50 to 20000000 baud | 115200 | UART, RS-232, RS-485, Modbus RTU, MAVLink |
 | `DEC:UART:BITS <n>` | 5 to 9 data bits | 8 | UART, RS-232, RS-485 |
 | `DEC:UART:PAR NONE\|EVEN\|ODD\|MARK\|SPAC` | | `NONE` | UART, RS-232, RS-485, Modbus RTU |
 | `DEC:UART:STOP 1\|1.5\|2` | stop bits | `1` | UART, RS-232, RS-485, Modbus RTU |
 | `DEC:UART:BITO LSBF\|MSBF` | bit order | `LSBF` | UART, RS-232, RS-485 |
-| `DEC:UART:POL NORM\|INV` | idle high, idle low | `NORM` | UART |
-| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel) |
+| `DEC:UART:POL NORM\|INV` | idle high, idle low | `NORM` | UART, MAVLink, CRSF |
+| `DEC:UART:SOUR CHAN1\|CHAN2` | shared single-ended input channel | `CHAN1` | UART, RS-232, LIN, 1-Wire, WS2812, IR remote (NEC, RC-5, RC-6), RS-485, DMX512 and Modbus RTU receiver mode; MDIO (MDC channel); MAVLink, SBUS, CRSF, DShot |
+| `DEC:SBUS:POL NORM\|INV` | idle high, idle low | `INV` | SBUS |
+| `DEC:DSHOT:MODE NORM\|BID` | unidirectional, bidirectional | `NORM` | DShot |
 | `DEC:RS232:THR <V>` | −25 to 25 V | 0 V | RS-232 |
 | `DEC:RS485:SOUR DIFF\|CHAN1\|CHAN2` | CH1 − CH2, or a receiver's RO output on one channel | `DIFF` | RS-485, DMX512, Modbus RTU |
 | `DEC:RS485:POL NORM\|INV` | idle high, idle low | `NORM` | RS-485, DMX512, Modbus RTU |

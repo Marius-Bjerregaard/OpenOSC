@@ -16,7 +16,7 @@ inline constexpr unsigned NetworkNameOffset = LegacyApPasswordOffset + LegacyApP
 inline constexpr uint8_t Version = 0xC2;
 enum class Command : uint8_t {
     Hello = 1, Sleep, Status, Mode, Scan, Network, Join, Bluetooth, Tcp, Idle, Clock, Exchange, PrepareSwd, EnterSwd,
-    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream,
+    FetchReply, WifiPower, FileExchange, DevelopmentMode, ReleaseLink, Link, Stream, Buzzer, BuzzerHold,
     // The fork's own commands, from 0xE0 so that upstream's can keep counting. A module without one answers
     // Failed.
     // DeviceInfo: the instrument's model, firmware and battery for the module's Bluetooth services
@@ -48,7 +48,9 @@ enum class Result : uint8_t { Ok, Invalid, Failed, Sleeping, NoSavedNetwork, Dev
 enum class Mode : uint8_t { Off, Station, AccessPoint };
 enum Flag : uint8_t { Connected = 1, Ble = 2, Tcp = 4, Scanning = 8, TimeValid = 16, Joining = 32, WifiSettings = 64, FileRequest = 128 };
 enum StatusRequest : uint8_t { UserActivity = 1, IncludeDevelopment = 2, ReadoutUnprotected = 4, IncludeScpiSession = 8,
-                               IncludeSignalLevels = 0x10, IncludeWifiSettings = 128 };
+                               IncludeSignalLevels = 0x10, IncludeBuzzer = 0x20, IncludeBuzzerHold = 0x40, IncludeWifiSettings = 128 };
+// Each buzzer flag is sent only when the corresponding capability is requested.
+enum StatusModeFlags : uint8_t { BuzzerHoldAvailable = 0x20, BuzzerPlaying = 0x40, BuzzerAvailable = 0x80 };
 // The upper bits of the network count are only sent to instruments that request them.
 // ScpiSession asks the instrument to exchange SCPI data with the module.
 enum StatusDetails : uint8_t { NetworkCountMask = 0x0f, HasSignalLevels = 0x10, ScpiSession = 0x20,

@@ -169,7 +169,8 @@ ui::MeterProperties ApplicationController::meterProperties() const {
         data_.meterLogger().active(),data_.meterSerial().enabled(),data_.generator().enabled(),
         prefs_.meter.readingFace(), prefs_.meter.shownPalette(), &activeTheme(), prefs_.meter.hold.mode)
         .barGraph(prefs_.meter.bar).barUnit(prefs_.meter.barUnit).temperature(prefs_.meter.temperature).mcuJunction(meter.mcuJunction())
-        .session(data_.meterSession().recording()).voltageWarning(prefs_.meter.voltageWarning.enabled);
+        .session(data_.meterSession().recording()).voltageWarning(prefs_.meter.voltageWarning.enabled)
+        .diodeTones(prefs_.meter.diodeTones);
 }
 // The open DMM panel after the instrument changed on its own (output stopped, logging ended, new function).
 void ApplicationController::refreshMeterPanel() {
@@ -288,6 +289,9 @@ bool ApplicationController::meterChanged(unsigned row, uint32_t now) {
         prefs_.meter.statistics=meterEditor_.statistics(); prefs_.meter.display=meterEditor_.display(); break;
     case Row::BarGraph: prefs_.meter.bar=meterEditor_.barGraph(); break;
     case Row::BarUnit: prefs_.meter.barUnit=meterEditor_.barUnit(); break;
+    case Row::DiodeTones:
+        if (!ui::MeterProperties::Features.diodeTones || meterEditor_.diodeTones() == prefs_.meter.diodeTones) return true;
+        prefs_.meter.diodeTones = meterEditor_.diodeTones(); break;
     // Base digits and colours: a manual edit of the look in force (while Hybrid shows, the Custom look
     // starts from it, MeterPreferences::custom); the value in force again changes nothing.
     // Base digits is the digits' face: it also clears a Reading font override (Hybrid's IBM, kept by

@@ -26,13 +26,13 @@ The details an app needs are in [ble-wifi-setup.md](ble-wifi-setup.md).
 
 ### On the instrument
 
-- **Status bar**: a Wi-Fi or Bluetooth icon while the module's radio is on (in the USB icon's place;
-  USB wins while a host is connected), and one notice with the address or the Bluetooth PIN when the
-  module comes up.
+- **Status bar**: upstream's Wi-Fi glyph, which the fork swaps for a Bluetooth one while Bluetooth is
+  the module's only radio (in the accent colour once a central is linked), and one notice with the
+  address or the Bluetooth PIN when the module comes up.
 - **Wireless Module menu**: Forget network forgets the Wi-Fi network in use and turns Wi-Fi off (the
   app can list and forget the others). Connect phone shows a QR code (joins the module's access point, or opens
-  the web admin in Station mode), the Wi-Fi password is typed on an on-screen keyboard (arrows move,
-  MENU adds, F1 layer, F2 delete, F3 connect, F4 back), and Wireless update.
+  the web admin in Station mode), and Wireless update. The Wi-Fi password is typed on upstream's
+  on-screen keyboard.
 - **Colour themes**: Settings > Display > Appearance > Colour theme recolours the theme in force in
   one of eight palettes (Nordlys, Fosfor, Rav, Midnat, Dagslys, Kobber, Neon, Skifer). theme.json keeps
   its own colours.
@@ -48,7 +48,7 @@ Each push to `main` builds a release named `v<version>-m<build>`:
 | `OpenOSC-Firmware-ZT703S-v…-en-da.OSC` | Firmware with English and Danish: copy to the instrument's disk and install in Recovery |
 | `OpenOSC-Firmware-ZT703S-v….OSC` | Firmware with English only |
 | `OpenOSC-Recovery-ZT703S-v….ZTK` | Recovery, through the factory USB update (F1), when upstream asks for a newer one |
-| `OpenOSC-ESP32-C3-v….zip` | The module: the app image through its web admin (Update), or the full image with esptool |
+| `OpenOSC-ESP32-C3-v….zip`, `OpenOSC-ESP32-S3-v….zip` | The module, by its chip: the app image through its web admin (Update), or the full image with esptool |
 
 Update the module too: the start-up behaviour, saved networks, Bonjour and the Bluetooth services are
 in its firmware. An instrument and a module of different builds still talk to each other.
@@ -72,4 +72,4 @@ then builds the ZT703S firmware, Recovery and the module. Locally, as upstream:
 `python3 scripts/build_firmware.py --boards zt703s --languages da`.
 
 The fork's own tests are `test/test_companion_setup` (start-up rules, saved networks, the Wi-Fi setup
-wire format, the device report) and `test/test_fork_ui` (keyboard, colour themes, settings).
+wire format, the device report) and `test/test_fork_ui` (colour themes, settings).

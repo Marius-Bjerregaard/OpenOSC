@@ -3,10 +3,37 @@
 #include "openosc/data/decimal.hpp"
 #include "openosc/platform/input.hpp"
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 
 namespace openosc::scpi {
+namespace {
+bool buzzerValue(const char *&next, const char *end, uint16_t &value) {
+    while (next != end && (*next == ' ' || *next == '\t')) ++next;
+    const auto parsed = std::from_chars(next, end, value);
+    if (parsed.ec != std::errc{}) return false;
+    next = parsed.ptr;
+    while (next != end && (*next == ' ' || *next == '\t')) ++next;
+    return true;
+}
+
+int parseBuzzer(const char *next, companion::BuzzerNote (&notes)[companion::MaxBuzzerNotes], size_t &count) {
+    if (!*next) return -109;
+    const char *end = next + std::strlen(next);
+    for (;;) {
+        if (count == companion::MaxBuzzerNotes) return -222;
+        auto &note = notes[count];
+        if (!buzzerValue(next, end, note.frequencyHz) || next == end || *next++ != ',' ||
+            !buzzerValue(next, end, note.durationMs)) return -104;
+        if (!companion::validBuzzerNote(note)) return -222;
+        ++count;
+        if (next == end) return 0;
+        if (*next++ != ',' || next == end) return -104;
+    }
+}
+}
+
 bool Engine::common(const Command &c) {
     const auto match = [&](const char *pattern) { return Header::matches(c.header, pattern); };
     if (match("*IDN")) {
@@ -64,6 +91,19 @@ bool Engine::common(const Command &c) {
             char wifi[8], ble[8];
             reply("%s,%s,%u", format(signal.wifi, wifi), format(signal.ble, ble), unsigned(signal.apClients));
         }
+    } else if (match("SYSTem:WIRE:BUZZer")) {
+        if (c.query) {
+            const auto status = backend_.wirelessBuzzerStatus();
+            reply("%u,%u", unsigned(status.available), unsigned(status.playing));
+        } else {
+            companion::BuzzerNote notes[companion::MaxBuzzerNotes];
+            size_t count = 0;
+            if (const int code = parseBuzzer(c.argument, notes, count)) error(code);
+            else if (!backend_.wirelessBuzzer(notes, count)) error(-221);
+        }
+    } else if (match("SYSTem:WIRE:BUZZer:STOP")) {
+        if (c.query || *c.argument) error(-108, c.query);
+        else if (!backend_.wirelessBuzzer(nullptr, 0)) error(-221);
     } else if (match("SYSTem:MEMory")) {
         // valid,total,used,peak,free,largest_free,fragmentation_pct (bytes): the GUI heap, walked once
         // per query. Without one (headless, display not initialized): 0 and NAN, nothing invented.

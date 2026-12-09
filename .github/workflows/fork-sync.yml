@@ -78,9 +78,9 @@ jobs:
         run: |
           title="Upstream sync needs a hand"
           if [ "$STATE" = conflict ]; then
-            body=$(printf 'Merging bve/OpenOSC main into this fork's main stopped on conflicts in:\n\n%s\n\nThe branch is unchanged. Resolve the merge by hand (or ask Claude to), then push.' "$(sed 's/^/- /' conflicts.txt)")
+            body=$(printf "Merging bve/OpenOSC main into this fork's main stopped on conflicts in:\n\n%s\n\nThe branch is unchanged. Resolve the merge by hand (or ask Claude to), then push." "$(sed 's/^/- /' conflicts.txt)")
           elif [ "$STATE" = broken ]; then
-            body='Merging bve/OpenOSC main into this fork's main went through, but the translations or fonts could not be put right afterwards (scripts/fork_sync.sh, exit 4 or 5). The branch is unchanged. Run the script by hand to see why.'
+            body="Merging bve/OpenOSC main into this fork's main went through, but the translations or fonts could not be put right afterwards (scripts/fork_sync.sh, exit 4 or 5). The branch is unchanged. Run the script by hand to see why."
           else
             body='The merge was clean, but GitHub refused the push. Add a personal access token with the repo and workflow scopes as the repository secret SYNC_TOKEN, then run this workflow again.'
           fi

@@ -1,6 +1,6 @@
 name: Fork build
 
-# This fork's own build: ZT703S and the ESP32-C3 module, English and Danish. Upstream's build.yml stays as
+# This fork's own build: ZT703S and the Wireless Module (ESP32-C3 and ESP32-S3), English and Danish. Upstream's build.yml stays as
 # it is (it runs for bve/OpenOSC only), so merges from upstream do not touch this file.
 on:
   push:
@@ -78,7 +78,7 @@ jobs:
           path: |
             ~/.platformio/packages
             ~/.platformio/platforms
-          key: fork-build-platformio-6.1.19-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('platformio.ini', 'src/esp32c3/platformio.ini') }}
+          key: fork-build-platformio-6.1.19-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('platformio.ini', 'src/esp32/platformio.ini') }}
 
       - name: Install build tools
         run: python -m pip install platformio==6.1.19 esptool==4.11.0
@@ -128,15 +128,15 @@ jobs:
           version=$(find firmware -name 'OpenOSC-Recovery-ZT703S-v*.ZTK' | sed -E 's/.*-v([0-9.]+)\.ZTK/\1/' | head -1)
           tag="v${version}-${OPENOSC_FORK_BUILD}"
           cat > notes.md <<NOTES
-          Fork build ${OPENOSC_FORK_BUILD} on OpenOSC ${version}, for the ZT703S and the ESP32-C3 Wireless Module.
+          Fork build ${OPENOSC_FORK_BUILD} on OpenOSC ${version}, for the ZT703S and the Wireless Module.
 
           - \`OpenOSC-Firmware-ZT703S-v${version}.OSC\`: English.
           - \`OpenOSC-Firmware-ZT703S-v${version}-en-da.OSC\`: English and Danish (install this one for Danish).
           - \`OpenOSC-Recovery-ZT703S-v${version}.ZTK\`: Recovery, through the factory USB update (F1).
-          - \`OpenOSC-ESP32-C3-v${version}.zip\`: the module's images.
+          - \`OpenOSC-ESP32-C3-v${version}.zip\`, \`OpenOSC-ESP32-S3-v${version}.zip\`: the module's images, by its chip.
 
           What this fork adds: docs/FORK.md.
           NOTES
           sed -i 's/^          //' notes.md
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenOSC $tag" --notes-file notes.md \
-            $(find firmware -type f \( -name '*.ZTK' -o -name '*.OSC' -o -name 'OpenOSC-ESP32-C3-*.zip' -o -name 'SHA256SUMS' \))
+            $(find firmware -type f \( -name '*.ZTK' -o -name '*.OSC' -o -name 'OpenOSC-ESP32-*.zip' -o -name 'SHA256SUMS' \))

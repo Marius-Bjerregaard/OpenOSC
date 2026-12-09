@@ -12,6 +12,7 @@
 #include "openosc/input/scope_scale_repeat.hpp"
 #include "openosc/instrument/data_access.hpp"
 #include "openosc/application/measurement_wake.hpp"
+#include "openosc/measurement/dmm/diode_tones.hpp"
 #include "openosc/usb/auto_policy.hpp"
 #include "openosc/screenshot/writer.hpp"
 #include "openosc/screenshot/catalog.hpp"
@@ -101,6 +102,8 @@ private:
     void onKeys(const KeyEvents &events, uint32_t now);
     void settingsKeys(uint32_t keys, uint32_t now);
     void showSettings();
+    // Settings > Device > Memory (GitHub #458): its report on this frame only, never on showSettings's.
+    [[gnu::noinline]] void showMemory();
     void closeSettings();
     void settingsAction(ui::SettingsAction action, uint32_t now);
     void reloadPreferencesNotice(const PreferencesResult &applied, bool discarded, uint32_t now);
@@ -157,7 +160,7 @@ private:
 #if defined(__arm__)
     void openCompanion();
     void companionKeys(uint32_t keys, uint32_t now);
-    void showCompanion(); // The Wireless Module panel's page on show: rows, keyboard or Connect phone.
+    bool companionSoftKeys(ui::SoftKeys &keys) const; // False: not on the password keyboard.
     void serviceCompanion(uint32_t now, scpi::Engine &engine);
 #endif
     ui::CalibrationDraft calibrationDraft_;
@@ -250,6 +253,9 @@ private:
     void bootNotice(const PreferencesResult &applied); // run(): the first notice on the built view.
     // Boot only, after applyDataPreferences: Startup output Restore last (GeneratorStartup). True: started.
     bool restoreStartupOutput(const PreferencesResult &applied);
+    // Boot only, after applyDataPreferences: raise the Wireless Module back to the power and Wi-Fi mode the
+    // user last left it in. serviceCompanion does the link.start()/mode once the link is ready.
+    void restoreCompanion();
     // A user's output ON/OFF (the key, OUTP): the one path, so Startup output keeps what the user asked
     // once the driver confirms it. True when the output is in the state asked.
     bool requestGeneratorOutput(bool on, uint32_t now);
@@ -365,6 +371,7 @@ private:
     void serviceMeterFunctionPopup(uint32_t now);
     void meterRangeKeys(const KeyEvents &events, uint32_t now); // AUTO/RANGE's press, release, hold in the DMM.
     void serviceMeterRange(); // Closes the open AUTO/RANGE stroke once the DMM screen no longer has the key.
+    void serviceDiodeTones(uint32_t now);
     void applyBrightness();
     void shutdownNotice(const char *text, uint32_t now);
     void generatorKeys(uint32_t keys, uint32_t now);
@@ -453,6 +460,7 @@ private:
     void baudAction(uint32_t now);                         // Detect baud: search the held record, or apply its hint.
     bool baudHintReady() const;                            // A confirmed hint for the settings in force.
     void baudHintText(char *out, size_t capacity) const;
+    void baudSearchOutcome(uint32_t now);                  // A search that ended without a sure rate: why, once.
     void applyDecoder(const decoding::Settings &settings, uint32_t now); // Saved, the job and the view follow.
     // DECode: settings from a host (GitHub #217): applyDecoder, and an open decoder panel shows them.
     bool remoteDecoder(const decoding::Settings &settings, uint32_t now);
@@ -477,6 +485,7 @@ private:
     ui::DecoderProperties decoderEditor_;
     uint16_t decoderRow_ = 0, decoderLine_ = 0; // The selected event; Detail's first line shown.
     bool decoderDetail_ = false;                  // MENU on a row: its Detail.
+    bool baudSearchWatched_ = false;              // Detect baud started: its outcome is told once (showDecoder).
     decoding::RecordRate decoderRate_;
     void scopeEditorKeys(uint32_t keys, uint32_t now);
     void measurementKeys(uint32_t keys, uint32_t now);
@@ -624,6 +633,13 @@ private:
     ApplicationState state_;
     Preferences prefs_;
     GeneratorStartup startup_; // Startup output: the user's last ON/OFF request awaiting confirmation.
+    // Wireless Module retention restore (restoreCompanion at boot): companionRestore_ raises the module's
+    // power once; companionRestoreMode_ (0xFF = none) re-applies the saved Wi-Fi mode once the link is On.
+    bool companionRestore_ = false;
+    uint8_t companionRestoreMode_ = 0xFF;
+    bool rememberCompanionPowerOn_ = false;
+    // A failed manual wake may clear the fitted bit until the module answers this boot.
+    bool companionAnswered_ = false;
     bool captureHalvedNoticed_ = false; // The DAC stream's halved capture maximum was said (displayData).
     ApplicationView view_;
     screenshot::ImageCatalog images_;
@@ -687,6 +703,11 @@ private:
     // The high-voltage warning (GitHub #327) on the latest reading, also under HOLD: a change redraws.
     dmm::VoltageWarningState meterWarning_;
     bool lastMeterWarning_ = false;
+#if defined(__arm__) && OPENOSC_BOARD == 703
+    dmm::DiodeTones diodeTones_;
+    uint32_t diodeHoldAt_ = 0;
+    bool diodeHoldQueued_ = false;
+#endif
     dmm::Function meterSelecting() const;
     char lastMeterHoldWord_[16] = ""; // The hold mode's state pill word as last shown.
     const char *saveProblem_ = nullptr, *saveWarned_ = nullptr; // store(): the power-off save's volume, its notice.

@@ -208,6 +208,12 @@ uint64_t BaudEstimator::pointsQ16() const {
     }
     return consistent >= 8 ? (points << 16) / bits : 0;
 }
+bool BaudEstimator::undersampled() const {
+    if (count_ < 8) return false;
+    unsigned under2 = 0, upTo4 = 0;
+    for (unsigned i = 0; i < count_; ++i) { under2 += intervals_[i] < 2; upTo4 += intervals_[i] <= 4; }
+    return under2 && upTo4 * 2 >= count_;
+}
 uint32_t BaudEstimator::candidateBaud(const Rational &samplesPerSecond) const {
     const uint64_t q16 = pointsQ16();
     if (!q16 || !samplesPerSecond.valid()) return 0;
@@ -272,7 +278,7 @@ BaudHint BaudValidator::result() const {
     BaudHint hint;
     if (best < 0) return hint;
     const Lane &lane = lanes_[best];
-    hint.valid = lane.valid; hint.invalid = lane.invalid;
+    hint.valid = lane.valid; hint.invalid = lane.invalid; hint.passing = uint8_t(passing);
     hint.baud = uint32_t(((uint64_t(fs_.numerator) << 16) + lane.clock.pointsQ16 / 2) / lane.clock.pointsQ16 / fs_.denominator);
     hint.confirmed = bestPass && passing == 1; // Two rates both decoding cleanly: a harmonic, unsure.
     return hint;

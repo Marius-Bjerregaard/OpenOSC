@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 #include <unity.h>
 
 using namespace openosc;
@@ -86,6 +87,45 @@ void shot(const char *where) {
     if (const char *directory = std::getenv("OPENOSC_SCREENSHOTS"))
         bmp(std::string(directory) + "/settings-" + i18n::code(i18n::language()) + "-" + std::to_string(shots) + ".bmp");
 }
+// Settings > Device > Memory as the ZT703S links it (GitHub #458): DTCM to its stack, a full AXI,
+// AHB and SRAM4, ITCM's null guard and DTCM's shared records counted as used, Flash with the image's
+// header and trailer, and the GUI heap's pool in AXI.
+MemoryReport memoryReport(bool heap) {
+    MemoryReport report;
+    const struct { const char *name; uint32_t bank, bytes, origin, end, limit; bool stack; } banks[] = {
+        {"DTCM", 0x20000000, 128u << 10, 0x20000000, 0x200139b8, 0x2001ff00, true},
+        {"AXI", 0x24000000, 1024u << 10, 0x24000000, 0x240fffe0, 0x24100000, false},
+        {"AHB", 0x30000000, 128u << 10, 0x30000000, 0x30020000, 0x30020000, false},
+        {"SRAM4", 0x38000000, 32u << 10, 0x38000000, 0x38008000, 0x38008000, false},
+        {"ITCM", 0, 64u << 10, 0x400, 0xfe10, 0x10000, false},
+        {"Flash", 0x08040000, 0x1c0000, 0x08040400, 0x081c7060, 0x08200000, false},
+    };
+    for (const auto &b : banks) {
+        MemoryRegion region;
+        TEST_ASSERT_TRUE(MemoryRegion::of(region, b.name, b.bank, b.bytes, b.origin, b.end, b.limit, b.stack));
+        TEST_ASSERT_TRUE(report.add(region));
+    }
+    report.heapBank = "AXI";
+    report.heapValid = heap;
+    if (heap) report.heap = {61160, 23400, 43100, 37760, 30720, 19};
+    return report;
+}
+// The fixture's menu colours, on the menu box as ApplicationView::menuFrame puts them: its labels inherit the text colour.
+ui::MenuPalette fixturePalette() {
+    ui::MenuPalette palette;
+    palette.surface = 0x0f172a; palette.frame = 0x334155; palette.text = 0xe2e8f0; palette.secondary = 0x94a3b8;
+    palette.selection = 0x1e293b; palette.accent = 0x38bdf8; palette.track = 0x334155; palette.knob = 0xe2e8f0; palette.knobOn = 0x0f172a;
+    return palette;
+}
+// The texts of the labels drawn in the menu, in drawing order.
+std::vector<std::string> menuTexts() {
+    std::vector<std::string> texts;
+    for (unsigned i = 0; i < lv_obj_get_child_count(menu); ++i) {
+        auto *child = lv_obj_get_child(menu, int32_t(i));
+        if (lv_obj_check_type(child, &lv_label_class)) texts.emplace_back(lv_label_get_text(child));
+    }
+    return texts;
+}
 void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPalette &palette) {
     char where[96];
     for (unsigned row = 0; row < settings.count() || (!settings.count() && row == 0); row += 4) {
@@ -93,7 +133,13 @@ void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPa
         ui::PropertyNavigator navigator;
         navigator.reset(row);
         const ui::SettingsProperties rows(settings, prefs, prefs.scope.runMode);
-        if (settings.information()) ui::SettingsView(menu, palette).information(settings, {0x852018, 16u << 20, 12000u << 10, true});
+        if (settings.page() == ui::SettingsPage::Memory) { // Without a GUI heap reading too (no display).
+            ui::SettingsView(menu, palette).memory(settings, memoryReport(false));
+            std::snprintf(where, sizeof where, "%s %s without heap", i18n::code(i18n::language()), settings.title());
+            shot(where);
+            lv_obj_clean(menu);
+            ui::SettingsView(menu, palette).memory(settings, memoryReport(true));
+        } else if (settings.information()) ui::SettingsView(menu, palette).information(settings, {0x852018, 16u << 20, 12000u << 10, true});
         else ui::SettingsView(menu, palette).menu(settings, rows, navigator, tr(TextId::MsgSavedAtPowerOff));
         std::snprintf(where, sizeof where, "%s %s row %u", i18n::code(i18n::language()), settings.title(), row);
         shot(where);
@@ -123,10 +169,60 @@ void test_short_settings_path_uses_ascii_ellipsis() {
     TEST_ASSERT_EQUAL_INT(0, std::strncmp(path, "... / ", 6));
 }
 
+// Settings > Device > Memory (GitHub #458): next to Storage, read-only like it, and each bank's static use
+// counts the bytes outside its linker region (guards, headers, shared records) without the heap again.
+void test_memory_page_accounting() {
+    ui::SettingsMenu settings;
+    settings.open(ui::SettingsPage::Device, ui::SettingsAction::Storage);
+    TEST_ASSERT_EQUAL(int(ui::SettingsPage::Memory), int(settings.entry(settings.selected() + 1).child));
+    settings.enter(settings.selected() + 1);
+    TEST_ASSERT_EQUAL(int(ui::SettingsPage::Memory), int(settings.page()));
+    TEST_ASSERT_TRUE(settings.information());
+    TEST_ASSERT_TRUE(settings.back());
+    TEST_ASSERT_EQUAL(int(ui::SettingsPage::Device), int(settings.page()));
+
+    const auto report = memoryReport(true);
+    TEST_ASSERT_EQUAL_UINT(6, report.count);
+    const auto &dtcm = report.regions[0], &axi = report.regions[1], &itcm = report.regions[4], &flash = report.regions[5];
+    TEST_ASSERT_TRUE(dtcm.stack);
+    TEST_ASSERT_EQUAL_UINT32(0x2001ff00 - 0x200139b8, dtcm.free());          // The main stack's room.
+    TEST_ASSERT_EQUAL_UINT32(0x139b8 + 256, dtcm.used);                      // With the reset and Recovery records.
+    TEST_ASSERT_EQUAL_UINT32(32, axi.free());                                // The GUI heap's pool is inside, not added.
+    TEST_ASSERT_EQUAL_UINT32(1024 + (0xfe10 - 0x400), itcm.used);            // With the unused first 1 KiB.
+    TEST_ASSERT_EQUAL_UINT32(1024 + (0x081c7060 - 0x08040400), flash.used);  // Header, program and trailer.
+    TEST_ASSERT_EQUAL_UINT32(0x08200000 - 0x081c7060, flash.free());
+    TEST_ASSERT_EQUAL_UINT32(0x1c0000, flash.size);
+    uint32_t total = 0;
+    for (unsigned i = 0; i < report.count; ++i) total += report.regions[i].used + report.regions[i].free();
+    TEST_ASSERT_EQUAL_UINT32((128u + 1024 + 128 + 32 + 64) * 1024 + 0x1c0000, total);
+
+    // Drawn: AXI's 32 free bytes stay visibly nonzero, a full bank (AHB) reads zero.
+    settings.open(ui::SettingsPage::Memory, ui::SettingsAction::None);
+    lv_obj_clean(menu);
+    ui::SettingsView(menu, fixturePalette()).memory(settings, report);
+    const auto texts = menuTexts();
+    const auto row = [&](const char *name) {
+        for (size_t i = 0; i + 3 < texts.size(); ++i)
+            if (texts[i] == name) return std::vector<std::string>(texts.begin() + long(i) + 1, texts.begin() + long(i) + 4);
+        return std::vector<std::string>();
+    };
+    TEST_ASSERT_TRUE(row("AXI") == (std::vector<std::string>{"1023.969", "0.031", "1024.000"}));
+    TEST_ASSERT_TRUE(row("AHB") == (std::vector<std::string>{"128.000", "0.000", "128.000"}));
+    TEST_ASSERT_TRUE(row("Flash") == (std::vector<std::string>{"1564.094", "227.906", "1792.000"}));
+    lv_obj_clean(menu);
+
+    MemoryRegion untouched;
+    TEST_ASSERT_FALSE(MemoryRegion::of(untouched, "X", 0x1000, 0x100, 0x1000, 0x1200, 0x1100)); // End past the limit.
+    TEST_ASSERT_FALSE(MemoryRegion::of(untouched, "X", 0x1000, 0x100, 0x0f00, 0x1000, 0x1100)); // Origin below the bank.
+    TEST_ASSERT_FALSE(MemoryRegion::of(untouched, "X", 0x1000, 0x100, 0x1000, 0x1000, 0x1200)); // Limit past the bank.
+    TEST_ASSERT_EQUAL_STRING("", untouched.name);
+    MemoryReport full;
+    for (unsigned i = 0; i < MemoryReport::Capacity; ++i) TEST_ASSERT_TRUE(full.add(dtcm));
+    TEST_ASSERT_FALSE(full.add(dtcm));
+}
+
 void test_every_settings_page_in_every_language() {
-    ui::MenuPalette palette;
-    palette.surface = 0x0f172a; palette.frame = 0x334155; palette.text = 0xe2e8f0; palette.secondary = 0x94a3b8;
-    palette.selection = 0x1e293b; palette.accent = 0x38bdf8; palette.track = 0x334155; palette.knob = 0xe2e8f0; palette.knobOn = 0x0f172a;
+    const auto palette = fixturePalette();
     ui::TextDiagnostics::clear();
     for (unsigned l = 0; l < i18n::languageCount(); ++l) {
         TEST_ASSERT_TRUE(i18n::select(uint8_t(l)));
@@ -192,6 +288,42 @@ void test_dmm_function_memory_setting_round_trip() {
         TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
         TEST_ASSERT_EQUAL(option != 0, decoded.meterRememberFunction);
     }
+}
+
+// Wireless Module retention: the last confirmed power and Wi-Fi mode in companion.power/wifi_mode, written
+// only when either differs from off; an unknown mode reads as off and never refuses the file.
+void test_companion_retention_round_trip() {
+    Preferences values, decoded;
+    static char json[PreferencesJson::MaxBytes + 1];
+    size_t bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_NULL(std::strstr(json, "\"companion\""));
+    values.setCompanionPower(true);
+    values.setCompanionWifiMode(2);
+    values.setCompanionInstalled(true);
+    TEST_ASSERT_EQUAL_UINT(1, values.companionPower());
+    TEST_ASSERT_EQUAL_UINT(2, values.companionWifiMode());
+    TEST_ASSERT_TRUE(values.companionInstalled());
+    bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_NOT_NULL(std::strstr(json, "\"access_point\""));
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+    TEST_ASSERT_EQUAL_UINT(1, decoded.companionPower());
+    TEST_ASSERT_EQUAL_UINT(2, decoded.companionWifiMode());
+    TEST_ASSERT_TRUE(decoded.companionInstalled());
+    TEST_ASSERT_TRUE(decoded.valid());
+    // A module once fitted, power and mode off: the fitted bit alone is kept, so the glyph stays.
+    Preferences fitted, fittedDecoded;
+    fitted.setCompanionInstalled(true);
+    bytes = PreferencesJson::encode(fitted, json, sizeof json);
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, fittedDecoded));
+    TEST_ASSERT_TRUE(fittedDecoded.companionInstalled());
+    TEST_ASSERT_EQUAL_UINT(0, fittedDecoded.companionPower());
+    TEST_ASSERT_EQUAL_UINT(0, fittedDecoded.companionWifiMode());
+    const char unknown[] = R"({"schema":1,"display":{"brightness":41},"companion":{"power":true,"wifi_mode":"mesh"}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(unknown, sizeof unknown - 1, decoded));
+    TEST_ASSERT_EQUAL_UINT(1, decoded.companionPower());
+    TEST_ASSERT_EQUAL_UINT(0, decoded.companionWifiMode());
+    TEST_ASSERT_FALSE(decoded.companionInstalled()); // Absent: none fitted.
+    TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
 }
 
 // GitHub #395, #418: Settings > Display > Adjustment pop-ups, right after Swap CH1/CH2: Off, DMM, Scope or
@@ -546,6 +678,32 @@ void test_voltage_warning_settings_round_trip() {
     }
 }
 
+// Measurement > Diode tones (GitHub #49, ZT703S): off by default and then absent from the file; on
+// round-trips; a wrong type keeps it off and the rest of the file loads.
+void test_diode_tones_settings_round_trip() {
+    static char json[PreferencesJson::MaxBytes + 1];
+    Preferences settings, decoded;
+    TEST_ASSERT_FALSE(settings.meter.diodeTones);
+    size_t bytes = PreferencesJson::encode(settings, json, sizeof json);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_NULL(std::strstr(json, "\"diode_tones\""));
+    settings.meter.diodeTones = true;
+    TEST_ASSERT_TRUE(settings.valid());
+    bytes = PreferencesJson::encode(settings, json, sizeof json);
+    TEST_ASSERT_NOT_NULL(std::strstr(json, "\"diode_tones\""));
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+    TEST_ASSERT_TRUE(decoded.meter.diodeTones);
+    const struct { const char *value; bool enabled; } files[] = {{"true", true}, {"false", false}, {"1", false}, {"\"on\"", false}};
+    for (const auto &f : files) {
+        const int length = std::snprintf(json, sizeof json, "{\"schema\":1,\"display\":{\"brightness\":41},\"multimeter\":"
+                                                            "{\"bar_scale_unit\":false,\"diode_tones\":%s}}", f.value);
+        TEST_ASSERT_TRUE_MESSAGE(PreferencesJson::parse(json, size_t(length), decoded), f.value);
+        TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+        TEST_ASSERT_FALSE(decoded.meter.barUnit);
+        TEST_ASSERT_EQUAL_MESSAGE(f.enabled, decoded.meter.diodeTones, f.value);
+    }
+}
+
 int main() {
     lv_init();
     display = lv_display_create(320, 240);
@@ -557,15 +715,19 @@ int main() {
     lv_obj_remove_style_all(menu);
     lv_obj_set_pos(menu, 8, 22);
     lv_obj_set_size(menu, 304, 182);
-    lv_obj_set_style_bg_color(menu, lv_color_hex(0x0f172a), 0);
+    const auto palette = fixturePalette(); // As ApplicationView::menuFrame styles the menu box.
+    lv_obj_set_style_bg_color(menu, lv_color_hex(palette.surface), 0);
     lv_obj_set_style_bg_opa(menu, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(menu, lv_color_hex(palette.frame), 0);
+    lv_obj_set_style_text_color(menu, lv_color_hex(palette.text), 0);
     lv_obj_set_style_border_width(menu, 1, 0);
-    lv_obj_set_style_border_color(menu, lv_color_hex(0x334155), 0);
     lv_obj_set_scrollable(menu, false);
     UNITY_BEGIN();
     RUN_TEST(test_short_settings_path_uses_ascii_ellipsis);
+    RUN_TEST(test_memory_page_accounting);
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
+    RUN_TEST(test_companion_retention_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);
@@ -573,5 +735,6 @@ int main() {
     RUN_TEST(test_power_generator_reference_setting_round_trip);
     RUN_TEST(test_thermocouple_settings_keep_the_selected_curve);
     RUN_TEST(test_voltage_warning_settings_round_trip);
+    RUN_TEST(test_diode_tones_settings_round_trip);
     return UNITY_END();
 }

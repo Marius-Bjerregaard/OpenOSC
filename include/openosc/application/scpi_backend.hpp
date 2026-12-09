@@ -77,6 +77,8 @@ public:
     bool performance(PerformanceSnapshot &) const override;
     bool wirelessStatus(char *out, size_t size) const override;
     companion::SignalLevels wirelessSignals() const override;
+    companion::BuzzerStatus wirelessBuzzerStatus() const override;
+    bool wirelessBuzzer(const companion::BuzzerNote *notes, size_t count) override;
     bool memory(MemorySnapshot &) const override;
     size_t stalls(char *out, size_t size) const override;
     size_t bootTimes(char *out, size_t size) const override;

@@ -14,6 +14,7 @@ namespace {
 constexpr TextId SleepUnconfirmed = TextId::MsgCompanionSleepUnconfirmed;
 // A reply in time (Retry adds the module's return to Baud after a fallback).
 constexpr unsigned TimeoutMs = 2000, HelloTimeoutMs = 3000, LinkTimeoutMs = 500;
+constexpr uint32_t SpeedBackMs = 30000; // Without a missed reply this long, a fallback asks for the next speed again.
 constexpr uint32_t CaptureWaitMs = 250, WakePulseMs = 8, WakeSettleMs = 85;
 unsigned speedIndex(unsigned baud) {
     for (unsigned i = 0; i < SpeedCount; ++i) if (Speeds[i] == baud) return i;
@@ -52,6 +53,9 @@ bool Link::exchangeDue(uint32_t now) const {
 bool Link::fileDue(uint32_t now) const {
     return ((status_.flags & Flag::FileRequest) || fileReply_.size) && int32_t(now - fileAt_) >= 0;
 }
+bool Link::autoClockDue(uint32_t now) const {
+    return !utc_ && (status_.flags & Flag::TimeValid) && (!autoClockAt_ || uint32_t(now - autoClockAt_) >= 5000);
+}
 bool Link::workDue(uint32_t now) const {
     if (state_ == State::Off || state_ == State::Unavailable || state_ == State::Debug) return false;
     if (wakePending_ || pulsing_) return true;
@@ -59,7 +63,7 @@ bool Link::workDue(uint32_t now) const {
     if (state_ == State::Starting) return int32_t(now - deadline_) >= 0;
     return state_ == State::Stopping || queuedCommand_ || int32_t(now - statusAt_) >= 0 ||
            (loadingNetworks_ && !(status_.flags & Flag::Scanning) && networkCount_ < status_.networks && networkCount_ < Networks) ||
-           exchangeDue(now) || fileDue(now);
+           exchangeDue(now) || fileDue(now) || autoClockDue(now);
 }
 bool Link::deferCapture(uint32_t now) {
     if (state_ == State::Stopping) return true;
@@ -80,6 +84,7 @@ bool Link::begin() {
     state_ = State::Starting;
     notice_ = TextId::MsgWakingTheCompanion;
     status_ = {};
+    autoClockAt_ = 0;
     networkCount_ = 0;
     loadingNetworks_ = false;
     wakePending_ = true;
@@ -98,7 +103,9 @@ bool Link::stop(bool releaseForRestart) {
     return true;
 }
 bool Link::request(Command command, const uint8_t *data, size_t size) {
-    if (state_ != State::On || queuedCommand_ || size > Payload ||
+    const bool replacesBuzzer = (queued_.command == Command::Buzzer && command == Command::Buzzer) ||
+                               (queued_.command == Command::BuzzerHold && (command == Command::Buzzer || command == Command::BuzzerHold));
+    if (state_ != State::On || (queuedCommand_ && !replacesBuzzer) || size > Payload ||
         ((command == Command::PrepareSwd || command == Command::DevelopmentMode) && !Uart::debugAllowed()) ||
         (command == Command::DevelopmentMode && !status_.developmentAvailable)) return false;
     queued_.command = command;
@@ -121,29 +128,72 @@ bool Link::join(unsigned index, const char *password) {
     std::memcpy(data + 1 + size, password, secret);
     return request(Command::Join, data, size + secret + 1);
 }
+bool Link::takeConfirmedWifiMode(Mode &mode) {
+    if (confirmedWifiMode_ == NoWifiMode) return false;
+    mode = Mode(confirmedWifiMode_);
+    confirmedWifiMode_ = NoWifiMode;
+    return true;
+}
+bool Link::playBuzzer(const BuzzerNote *notes, size_t count, bool replace) {
+    if (!buzzerStatus().available || count > MaxBuzzerNotes || (count && !notes)) return false;
+    if (!replace && (status_.buzzer.playing || buzzerAwaitingStatus_ || queuedCommand_)) return false;
+    static_assert(MaxBuzzerNotes * BuzzerNoteBytes <= Payload);
+    uint8_t data[MaxBuzzerNotes * BuzzerNoteBytes];
+    for (size_t index = 0; index < count; ++index) {
+        if (!validBuzzerNote(notes[index])) return false;
+        writeBuzzerNote(data + index * BuzzerNoteBytes, notes[index]);
+    }
+    return request(Command::Buzzer, data, count * BuzzerNoteBytes);
+}
+bool Link::holdBuzzer(const BuzzerNote *note) {
+    if (!buzzerStatus().holdAvailable) return false;
+    if (!note) return request(Command::BuzzerHold);
+    if (!note->frequencyHz || !validBuzzerNote(*note)) return false;
+    uint8_t data[BuzzerNoteBytes];
+    writeBuzzerNote(data, *note);
+    return request(Command::BuzzerHold, data, sizeof data);
+}
 uint32_t Link::time(uint32_t now) const { return utc_ ? utc_ + uint32_t(now - utcAt_) / 1000 : 0; }
 
-void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t now) {
+void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t now, bool autoClock) {
     Frame request{++sequence_, command, uint8_t(size)};
     if (size) std::memcpy(request.data, data, size);
     outputSize_ = Wire::encode(request, output_);
     pending_ = command;
+    autoClockPending_ = autoClock;
+    pendingWifiMode_ = command == Command::Mode && size == 1 && data[0] <= uint8_t(Mode::AccessPoint) ? data[0]
+                     : command == Command::Join ? uint8_t(Mode::Station) : NoWifiMode;
+    if (command == Command::Buzzer || command == Command::BuzzerHold) buzzerAwaitingStatus_ = true;
     const auto kind = command == Command::Link ? Retry::Kind::Link : command == Command::Stream ? Retry::Kind::Long : Retry::Kind::Ordinary;
     retry_.start(kind, speedIndex(uart_.baud()), now,
                  command == Command::Hello ? HelloTimeoutMs : command == Command::Link ? LinkTimeoutMs : TimeoutMs, ceiling_);
     // The caller already has a bus window. Start DMA before the next capture or display flush.
-    transferActive_ = transmit(true);
+    transferActive_ = transmit(true, now);
+}
+// Allow the last transaction and the module's silence timeout to elapse before negotiating again.
+bool Link::revertAfterSilence(uint32_t now) {
+    // A long request already waiting to verify its reply has its own fallback and deadline.
+    if ((pending_ != Command{} && retry_.verifying()) || !peerMayBeFast_ ||
+        uint32_t(now - sentAt_) < SpeedRevertMs + Retry::RevertMarginMs || !uart_.speed(Baud))
+        return false;
+    peerMayBeFast_ = false;
+    speed_ = Speed::Untried;
+    return true;
 }
 const char *Link::notice() const { return notice_ == TextId::Count ? nullptr : tr(notice_); }
 void Link::finish(InstrumentUsb &usb, State next, TextId notice) {
     captureWindow_ = {};
     speed_ = Speed::Untried;
     ceiling_ = PreferredSpeed;
+    best_ = 0;
+    peerMayBeFast_ = false;
     releaseFileStorage();
     fileReply_ = {};
     if (session_ && !reject_) usb.releaseCompanionSerial();
     uart_.close();
     pending_ = {};
+    autoClockPending_ = false;
+    buzzerAwaitingStatus_ = false;
     parked_ = false;
     releaseStream();
     state_ = next;
@@ -182,6 +232,8 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     // Interleaved status and SCPI replies should not end a window while a file reply is queued.
     if (!streaming() && !(fileExchange ? fileRequest : fileReply_.size != 0)) captureWindow_.release();
     pending_ = {};
+    const bool autoClock = autoClockPending_;
+    autoClockPending_ = false;
     ++statistics_.replies;
     if (state_ == State::On) recovery_.replied(now);
     if (frame.command == Command::Sleep && frame.data[0] == uint8_t(Result::DevelopmentActive)) {
@@ -212,12 +264,13 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         // Refused, the module stays at the speed it answered at: a lower index next, if any.
         const bool agreed = frame.data[0] == uint8_t(Result::Ok) && frame.size == 3 && frame.data[1] == LinkVersion &&
                             frame.data[2] < SpeedCount && uart_.speed(Speeds[frame.data[2]]);
-        if (agreed) ceiling_ = frame.data[2];
+        if (agreed) { ceiling_ = frame.data[2]; best_ = std::max(best_, ceiling_); }
         else if (frame.data[0] == uint8_t(Result::Failed) && ceiling_) { --ceiling_; speed_ = Speed::Untried; return; }
         speed_ = uart_.baud() != Baud ? Speed::Fast : Speed::Refused;
         return;
     }
     if (frame.data[0] != uint8_t(Result::Ok)) {
+        if (autoClock) return;
         if (frame.command == Command::Network || frame.command == Command::Scan) loadingNetworks_ = false;
         notice_ = frame.data[0] == uint8_t(Result::NoSavedNetwork)
             ? TextId::MsgCompanionChooseFind
@@ -228,9 +281,15 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     switch (frame.command) {
     case Command::Hello:
     case Command::Status: {
-        if (frame.size < NetworkNameOffset || frame.data[1] > uint8_t(Mode::AccessPoint)) return;
+        if (frame.size < NetworkNameOffset) return;
+        const uint8_t mode = frame.data[1] & ~(BuzzerAvailable | BuzzerPlaying | BuzzerHoldAvailable);
+        if (mode > uint8_t(Mode::AccessPoint)) return;
         Status next{};
-        next.mode = Mode(frame.data[1]); next.flags = frame.data[2]; next.idle = frame.data[3];
+        next.mode = Mode(mode); next.flags = frame.data[2]; next.idle = frame.data[3];
+        next.reported = frame.command == Command::Status;
+        next.buzzer.available = frame.data[1] & BuzzerAvailable;
+        next.buzzer.playing = next.buzzer.available && (frame.data[1] & BuzzerPlaying);
+        next.buzzer.holdAvailable = next.buzzer.available && (frame.data[1] & BuzzerHoldAvailable);
         next.networks = frame.data[4] & NetworkCountMask;
         next.scpiSession = frame.data[4] & ScpiSession;
         next.developmentAvailable = frame.data[4] & DevelopmentAvailable;
@@ -263,6 +322,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
             next.developmentAvailable != status_.developmentAvailable || next.developmentEnabled != status_.developmentEnabled ||
             std::strcmp(next.ssid, status_.ssid) || std::strcmp(next.apPassword, status_.apPassword)) ++revision_;
         status_ = next;
+        if (frame.command == Command::Status) buzzerAwaitingStatus_ = false;
         if (frame.command == Command::Hello && state_ == State::Starting) {
             state_ = State::On; notice_ = TextId::Count; ++revision_;
         }
@@ -288,11 +348,20 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     case Command::DevelopmentMode:
         statusAt_ = now; // Refresh the acknowledged value in both interfaces.
         break;
+    case Command::Mode:
+    case Command::Join:
+        confirmedWifiMode_ = pendingWifiMode_;
+        statusAt_ = now;
+        notice_ = TextId::Count;
+        ++revision_;
+        break;
     case Command::Clock:
         if (frame.size == 5 && get32(frame.data + 1)) {
-            utc_ = get32(frame.data + 1); utcAt_ = now; notice_ = TextId::MsgUtcSynchronized;
-        } else notice_ = TextId::MsgWaitingForNetworkOrBrowserTime;
-        ++revision_;
+            utc_ = get32(frame.data + 1);
+            utcAt_ = now;
+            if (!autoClock) notice_ = TextId::MsgUtcSynchronized;
+        } else if (!autoClock) notice_ = TextId::MsgWaitingForNetworkOrBrowserTime;
+        if (!autoClock) ++revision_;
         break;
     case Command::Exchange: exchange(frame, 1, usb); break;
     case Command::Stream: exchange(frame, 2, usb); break;
@@ -329,7 +398,7 @@ void Link::serviceStream(uint32_t now, InstrumentUsb &usb, scpi::Engine &engine)
 
 // One transaction: the request (unless only its reply is still owed) and the FetchReply grant after
 // it, the reply sampled right after them. EnterSwd alone: the module hands the lines over at once.
-bool Link::transmit(bool withRequest) {
+bool Link::transmit(bool withRequest, uint32_t now) {
     if (!uart_.begin()) return false;
     const bool grant = pending_ != Command::EnterSwd;
     uint8_t *area = uart_.area(Uart::capacity());
@@ -345,13 +414,17 @@ bool Link::transmit(bool withRequest) {
     // The encoded bytes go to the end of the scratch, where send() expects them.
     std::memmove(uart_.area(bytes), area, bytes);
     ++statistics_.transactions;
-    return uart_.send(bytes, grant);
+    if (!uart_.send(bytes, grant)) return false;
+    sentAt_ = now;
+    peerMayBeFast_ |= uart_.baud() != Baud || (pending_ == Command::Link && ceiling_);
+    return true;
 }
 
 void Link::serviceTransfer(uint32_t now, InstrumentUsb &usb) {
+    Frame reply;
+    auto result = Uart::Result::Idle;
     if (transferActive_) {
-        Frame reply;
-        const auto result = uart_.poll(reply);
+        result = uart_.poll(reply);
         if (result == Uart::Result::Busy) return;
         transferActive_ = false;
         if (result == Uart::Result::Fault || result == Uart::Result::PinConflict) {
@@ -360,7 +433,6 @@ void Link::serviceTransfer(uint32_t now, InstrumentUsb &usb) {
                 finish(usb, State::Unavailable, TextId::MsgCompanionDmaError);
                 return;
             }
-            missed(now); // Keep the sequence and payload until the receiver acknowledges them.
         }
         if (result == Uart::Result::Interrupted) ++statistics_.interrupted; // The same transaction again.
         if (result == Uart::Result::Done) {
@@ -369,23 +441,34 @@ void Link::serviceTransfer(uint32_t now, InstrumentUsb &usb) {
                 deadline_ = now + 5000;
                 return;
             }
-            if (reply.size == 1 && reply.sequence == sequence_ && reply.command == Command::FetchReply &&
-                reply.data[0] == uint8_t(Result::Invalid)) {
-                notHeld(now);
-                return;
-            }
             if (reply.size && reply.sequence == sequence_ && reply.command == pending_) {
-                if (pending_ != Command::Link && retry_.alternate()) settleSpeed();
+                if (pending_ != Command::Link && !revertAfterSilence(now) && retry_.alternate()) settleSpeed();
                 accept(reply, now, usb);
                 return;
             }
-            ++statistics_.missed;
-            missed(now);
         }
+    }
+    if (revertAfterSilence(now)) {
+        if (pending_ == Command::Link) {
+            // A cached Link acknowledgement will not switch the module again. Use a new sequence.
+            pending_ = {};
+            return;
+        }
+        retry_.revert(now);
+    } else if (result == Uart::Result::Done) {
+        if (reply.size == 1 && reply.sequence == sequence_ && reply.command == Command::FetchReply &&
+            reply.data[0] == uint8_t(Result::Invalid)) {
+            notHeld(now);
+            return;
+        }
+        ++statistics_.missed;
+        missed(now);
+    } else if (result == Uart::Result::Fault) {
+        missed(now); // Keep the sequence and payload until the receiver acknowledges them.
     }
     if (retry_.expired(now)) { expire(now, usb); return; }
     if (!retry_.due(now)) return;
-    transferActive_ = transmit(retry_.full());
+    transferActive_ = transmit(retry_.full(), now);
 }
 // The reply came at Baud: Link one step lower, or at the same speed again when it ends a verification
 // (the module lagged; its "not held" answers were stale).
@@ -401,6 +484,7 @@ void Link::settleSpeed() {
 // speed is asked for at Baud once the module has returned there, its output kept meanwhile.
 void Link::notHeld(uint32_t now) {
     ++statistics_.notHeld;
+    speedStableSince_ = now;
     switch (retry_.notHeld(now)) {
     case Retry::Refusal::Park: park(); return;
     case Retry::Refusal::Verify: ++statistics_.verified; break;
@@ -411,7 +495,8 @@ void Link::notHeld(uint32_t now) {
 // Link from the speed the module answered at, one step below it (or below the one in doubt).
 void Link::park() {
     const unsigned at = speedIndex(uart_.baud());
-    ceiling_ = uint8_t(at ? at - 1 : retry_.alternate() ? retry_.alternate() - 1 : 0);
+    const unsigned failedAt = at ? at : retry_.alternate();
+    if (failedAt) ceiling_ = uint8_t(failedAt - 1);
     speed_ = ceiling_ || at ? Speed::Untried : Speed::Refused;
     parked_ = true;
     parkedAt_ = 0;
@@ -422,6 +507,7 @@ void Link::park() {
 
 void Link::missed(uint32_t now) {
     const bool doubted = retry_.alternate();
+    speedStableSince_ = now;
     retry_.missed(now);
     if (!doubted && retry_.alternate()) ++statistics_.fallbacks;
     if (retry_.full()) ++statistics_.resent;
@@ -433,7 +519,7 @@ void Link::missed(uint32_t now) {
 // restart: the link restarts while LinkRecovery allows it. Anything else: the module is unavailable.
 void Link::expire(uint32_t now, InstrumentUsb &usb) {
     if (pending_ != Command::Link && pending_ != Command::Stream) {
-        const bool again = state_ == State::On ? recovery_.expired(pending_, now)
+        const bool again = state_ == State::On ? recovery_.expired(autoClockPending_ ? Command::Status : pending_, now)
                          : state_ == State::Starting && pending_ == Command::Hello && recovery_.helloExpired(now);
         if (again) { restart(usb); return; }
         finish(usb, State::Unavailable, pending_ == Command::Sleep ? SleepUnconfirmed : TextId::MsgCompanionLinkTimedOut);
@@ -528,6 +614,7 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         // A restart's wake pulse comes first, on the next pass.
         if (pending_ != Command{} || state_ == State::Debug || !engaged() || wakePending_ || inputAt_ != inputSize_) return;
     }
+    revertAfterSilence(now);
     if (state_ == State::Starting) {
         if (int32_t(now - deadline_) >= 0) launch(Command::Hello, reinterpret_cast<const uint8_t *>("OSC1"), 4, now);
     } else if (state_ == State::Stopping) launch(stopCommand_, nullptr, 0, now);
@@ -538,6 +625,10 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
             const uint8_t request[] = {LinkVersion, ceiling_};
             launch(Command::Link, request, sizeof request, now);
         }
+    } else if (ceiling_ < best_ && uint32_t(now - speedStableSince_) >= SpeedBackMs) {
+        ++ceiling_;
+        speedStableSince_ = now; // A refused promotion also waits before another attempt.
+        speed_ = Speed::Untried;
     } else if (queuedCommand_) {
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
@@ -548,6 +639,7 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         infoAt_ = now + InfoSpacingMs;
     } else if (int32_t(now - statusAt_) >= 0) {
         const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
+                              IncludeBuzzer | IncludeBuzzerHold |
                               (Uart::debugAllowed() ? ReadoutUnprotected : 0) |
                               ((status_.flags & Flag::WifiSettings) ? IncludeWifiSettings : 0);
         launch(Command::Status, &flags, 1, now); statusAt_ = now + 550; touched_ = false;
@@ -558,6 +650,9 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         launch(Command::FileExchange, fileReply_.data, fileReply_.size, now);
         fileAt_ = now + 8;
         preferFiles_ = false;
+    } else if (autoClockDue(now)) {
+        autoClockAt_ = now;
+        launch(Command::Clock, nullptr, 0, now, true);
     } else if (exchangeDue(now)) {
         preferFiles_ = true;
         const uint8_t allowance = uint8_t(inputAt_ == inputSize_ ? Stream : 0);

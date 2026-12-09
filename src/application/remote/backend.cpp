@@ -400,6 +400,22 @@ companion::SignalLevels InstrumentBackend::wirelessSignals() const {
     return {};
 #endif
 }
+companion::BuzzerStatus InstrumentBackend::wirelessBuzzerStatus() const {
+#if defined(__arm__)
+    return companion::link().buzzerStatus();
+#else
+    return {};
+#endif
+}
+bool InstrumentBackend::wirelessBuzzer(const companion::BuzzerNote *notes, size_t count) {
+#if defined(__arm__)
+    return companion::link().playBuzzer(notes, count);
+#else
+    (void)notes;
+    (void)count;
+    return false;
+#endif
+}
 bool InstrumentBackend::memory(MemorySnapshot &m) const { return application_.uiReady_ && GuiHeap::read(m); }
 size_t InstrumentBackend::stalls(char *out, size_t size) const { return application_.stalls_.text(out, size); }
 static_assert(BootTiming::Count * 11 + 6 < scpi::Backend::BootTextBytes, "SYST:BOOT? buffer");

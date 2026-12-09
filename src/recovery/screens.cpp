@@ -50,8 +50,8 @@ void RecoveryScreens::confirm(const char* title, const char* detail, bool yes,
     screen_.text(8, 40, detail);
     if (image) {
         screen_.text(8, 64, "VERSION:"); screen_.text(62, 64, image->version);
-        screen_.text(8, 82, "BYTES:"); screen_.number(50, 82, image->payloadBytes);
-        screen_.text(8, 98, "CRC32:"); screen_.number(50, 98, image->payloadCrc, 8, 16);
+        screen_.text(8, 82, "APP BYTES:"); screen_.number(74, 82, image->payloadBytes);
+        screen_.text(8, 98, "APP CRC32:"); screen_.number(74, 98, image->payloadCrc, 8, 16);
         screen_.text(8, 116, rawBinary ? "RAW BIN: BOARD MARKER OK"
                              : fonts ? "APPLICATION AND LANGUAGE FONTS WILL BE REPLACED." : "APPLICATION WILL BE REPLACED.",
                      rawBinary ? Display::Green : Display::White);

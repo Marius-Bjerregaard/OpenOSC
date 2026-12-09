@@ -38,7 +38,8 @@ TextId MeterProperties::nameId(unsigned row) const {
                                   T::MeterStatistics, T::MeterBarGraph, T::MeterBarUnit, T::MeterRelative, T::HoldRow, T::VoltageWarningRow,
                                   T::MeterResetStatistics,
                                   T::MeterCsvLogging, T::MeterSessionLog, T::MeterThermocoupleType, T::MeterJunctionSource, T::MeterManualJunction,
-                                  T::MeterTemperatureUnits, T::MeterSerial};
+                                  T::MeterTemperatureUnits, T::MeterSerial, T::MeterDiodeTones};
+    static_assert(sizeof names / sizeof *names == Count);
     return row < Count ? names[row] : T::Count;
 }
 unsigned MeterProperties::options(unsigned row) const {
@@ -64,6 +65,7 @@ unsigned MeterProperties::option(unsigned row) const {
     case Relative: return relative_;
     case Logging: return logging_;
     case SerialOutput: return serial_;
+    case DiodeTones: return diodeTones_;
     case ThermocoupleType: return unsigned(temperature_.type);
     case JunctionSource: return unsigned(temperature_.source);
     case TemperatureUnit: return temperature_.fahrenheit;
@@ -142,6 +144,7 @@ bool MeterProperties::choose(unsigned row, unsigned index) {
     case Relative: relative_ = index; break;
     case Logging: logging_ = index; break;
     case SerialOutput: serial_ = index; break;
+    case DiodeTones: diodeTones_ = index; break;
     case ThermocoupleType: temperature_.type = dmm::ThermocoupleType(index); break;
     case JunctionSource: temperature_.source = dmm::JunctionSource(index); break;
     case TemperatureUnit: temperature_.fahrenheit = index != 0; break;

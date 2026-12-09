@@ -58,7 +58,11 @@ struct ScopePreferences {
 struct MeterPreferences {
     // display: 0 primary, 1 statistics (MIN/MAX/AVG always shown), 2 trend, 3 analog dial (appended: 0..2 keep their meaning).
     static constexpr uint32_t Displays = 4, Faces = 3, Palettes = 3, AnalogDisplay = 3;
-    uint32_t display = 0, statistics = 1, automatic = 1, range = 0, bar = 1; // bar: the 0-25 bar graph.
+    uint32_t display = 0, statistics = 1, automatic = 1, range = 0;
+    uint8_t bar = 1; // The 0-25 bar graph.
+    // Measurement > Diode tones (GitHub #49, dmm::DiodeTones): off by default; boards without the
+    // capability always keep it off. In the word `bar` had to itself, so Preferences does not grow.
+    bool diodeTones = false;
     // The Statistics display is offered only with the `statistics` setting off: with it on, Primary
     // already shows MIN/MAX/AVG.
     static constexpr uint32_t StatisticsDisplay = 1;
@@ -123,7 +127,8 @@ struct MeterPreferences {
     bool valid() const {
         return display < Displays && statistics <= 1 && bar <= 1 && automatic <= 1 && range < 8 && face < Faces && palette < Palettes && preset < Presets &&
                rangeFunction <= MeterFunctionCount && trendSpan < TrendSpans && appearance.valid() && digitalArrangement.valid() && analogArrangement.valid() &&
-               hold.valid() && temperature.valid() && log.valid() && voltageWarning.valid() && warningColorValid(voltageWarningColor);
+               hold.valid() && temperature.valid() && log.valid() && voltageWarning.valid() && warningColorValid(voltageWarningColor) &&
+               (board::Current::Features.diodeTones || !diodeTones);
     }
 };
 } // namespace openosc

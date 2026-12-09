@@ -4,6 +4,7 @@
 #include "openosc/ui/scope/format.hpp"
 #include "openosc/ui/components/menu_row.hpp"
 #include "openosc/ui/components/text_fit.hpp"
+#include "openosc/ui/fonts.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -61,6 +62,66 @@ void ApplicationView::choice(const ui::PropertyList &list, const ui::PropertyNav
         choicePopup_.show(menu_, top, list, navigator.row(), navigator.draft(), menuPalette_);
     else choicePopup_.hide();
 }
+void ApplicationView::keyboard(ui::TextRef title, const char *target, const ui::TextKeyboard &keys) {
+    using K = ui::TextKeyboard;
+    menuFrame(title, true);
+    auto *name = label(menu_, target, 10, 28);
+    lv_obj_set_size(name, 284, 16);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_color(name, lv_color_hex(menuPalette_.secondary), 0);
+    auto frame = [this](int x, int y, int w, int h, uint32_t color, int border) {
+        auto *box = lv_obj_create(menu_);
+        lv_obj_remove_style_all(box);
+        lv_obj_set_pos(box, x, y);
+        lv_obj_set_size(box, w, h);
+        lv_obj_set_style_border_width(box, border, 0);
+        lv_obj_set_style_border_color(box, lv_color_hex(color), 0);
+    };
+    // The field: each character hidden but the last, the tail of a long one, and the cursor.
+    frame(10, 46, 284, 24, menuPalette_.frame, 1);
+    constexpr int FieldLeft = 16, CountLeft = 238, FieldWidth = CountLeft - FieldLeft - 4;
+    const int glyphWidth = lv_font_get_glyph_width(&openosc_mono_14, 'M', 0);
+    char shown[34], count[12];
+    const unsigned visible = std::min<unsigned>(sizeof shown - 2, FieldWidth / glyphWidth - 1); // One cell for the cursor.
+    const unsigned length = keys.length(), first = length > visible ? length - visible : 0;
+    unsigned n = 0;
+    for (unsigned i = first; i < length; ++i) shown[n++] = i + 1 == length ? keys.text()[i] : '*';
+    shown[n++] = '_';
+    shown[n] = 0;
+    auto *field = label(menu_, shown, FieldLeft, 50);
+    lv_obj_set_width(field, FieldWidth);
+    lv_obj_set_style_text_font(field, &openosc_mono_14, 0);
+    std::snprintf(count, sizeof count, "%u/%u", length, keys.capacity());
+    auto *counter = label(menu_, count, CountLeft, 52);
+    lv_obj_set_size(counter, 52, 16);
+    lv_obj_set_style_text_font(counter, font(12), 0);
+    lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_color(counter, lv_color_hex(menuPalette_.secondary), 0);
+    constexpr int Top = 78, Pitch = 24, KeyLeft = 22, Space = 13;
+    for (unsigned row = 0; row < K::CharacterRows; ++row) {
+        auto *line = label(menu_, K::characters(keys.layer(), row), KeyLeft, Top + int(row) * Pitch + 3);
+        lv_obj_set_style_text_font(line, &openosc_mono_14, 0);
+        lv_obj_set_style_text_letter_space(line, Space, 0);
+        if (keys.row() != row) continue;
+        const int x = KeyLeft + int(keys.column()) * (glyphWidth + Space) - 6;
+        frame(x, Top + int(row) * Pitch, 20, 22, menuPalette_.accent, 2);
+    }
+    // The actions under them, each a key of its own.
+    static constexpr int widths[K::ActionCount] = {44, 44, 74, 44, 74};
+    const bool upper = keys.layer() == K::Layer::Upper, symbols = keys.layer() == K::Layer::Symbols;
+    const ui::TextRef names[K::ActionCount] = {upper ? "abc" : "ABC", symbols ? "abc" : "#+=", TextId::CompanionSpace, "<-",
+                                               TextId::CompanionConnect};
+    const int y = Top + int(K::CharacterRows) * Pitch + 2;
+    for (int i = 0, x = 10; i < K::ActionCount; x += widths[i++] + 1) {
+        const bool selected = keys.row() == K::CharacterRows && keys.column() == unsigned(i);
+        frame(x, y, widths[i], 22, selected ? menuPalette_.accent : menuPalette_.frame, selected ? 2 : 1);
+        auto *action = label(menu_, "", x + 2, y + 3);
+        lv_obj_set_size(action, widths[i] - 4, 16);
+        lv_obj_set_style_text_align(action, LV_TEXT_ALIGN_CENTER, 0);
+        ui::TextFit::apply(action, ui::TextFit::choose(ui::TextCandidates::of(names[i]),
+                                                       ui::TextPolicy::faces(font(12), font(11), true), widths[i] - 4, 16));
+    }
+}
 void ApplicationView::frequencyEditor(const ui::FrequencyEditor &editor) {
     menuFrame(editor.samples() ? TextId::SampleRateTitle : TextId::FrequencyTitle, true);
     host_.parameters().select(1);
@@ -87,60 +148,6 @@ void ApplicationView::frequencyEditor(const ui::FrequencyEditor &editor) {
     ui::MenuRow(menu_, 113, 25, TextId::GainStep, step, true, menuPalette_);
     plot::Format::quantity(editor.value() / 1000.0, editor.baseUnit(), text, sizeof text);
     ui::MenuRow(menu_, 139, 25, TextId::FrequencyDraft, text, false, menuPalette_);
-}
-// The Wi-Fi password page: the network at the right of the title, the text typed so far in a frame,
-// the keys (one object, KeyboardView) and two lines saying what F1-F4 do.
-void ApplicationView::passwordKeyboard(const ui::Keyboard &keys, const char *network) {
-    menuFrame(TextId::MsgWiFiPassword, true);
-    auto *name = label(menu_, network ? network : "", 150, 4);
-    lv_obj_set_size(name, 144, 16);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_style_text_color(name, lv_color_hex(menuPalette_.secondary), 0);
-    auto *frame = lv_obj_create(menu_);
-    lv_obj_remove_style_all(frame);
-    lv_obj_set_pos(frame, 8, 24);
-    lv_obj_set_size(frame, ui::KeyboardView::Width, 22);
-    lv_obj_set_style_border_width(frame, 1, 0);
-    lv_obj_set_style_border_color(frame, lv_color_hex(menuPalette_.accent), 0);
-    lv_obj_set_style_radius(frame, 2, 0);
-    // The end of a long text stays in view: the last characters, after two dots.
-    constexpr unsigned Shown = 28;
-    char typed[Shown + 1];
-    const unsigned length = keys.length();
-    if (length > Shown) {
-        typed[0] = typed[1] = '.';
-        std::memcpy(typed + 2, keys.text() + length - (Shown - 2), Shown - 2);
-        typed[Shown] = '\0';
-    } else {
-        std::memcpy(typed, keys.text(), length);
-        typed[length] = '\0';
-    }
-    auto *text = label(menu_, typed, 14, 26);
-    lv_obj_set_style_text_font(text, font(14), 0);
-    lv_obj_set_size(text, 236, 18);
-    lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_CLIP);
-    char count[12];
-    std::snprintf(count, sizeof count, "%u/%u", length, ui::Keyboard::Capacity);
-    auto *counter = label(menu_, count, 252, 27);
-    lv_obj_set_size(counter, 40, 16);
-    lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_style_text_color(counter, lv_color_hex(menuPalette_.secondary), 0);
-    keyboardView_.create(menu_, 8, 49);
-    keyboardView_.update(keys, menuPalette_);
-    char hint[64];
-    const auto line = [&](int x, int y, const char *key, const char *what) {
-        std::snprintf(hint, sizeof hint, "%s %s", key, what);
-        auto *object = label(menu_, hint, x, y);
-        lv_obj_set_size(object, 142, 16);
-        lv_label_set_long_mode(object, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_style_text_color(object, lv_color_hex(menuPalette_.secondary), 0);
-    };
-    const int below = 49 + ui::KeyboardView::Height + 3;
-    line(8, below, "F1", keys.nextLayerName());
-    line(154, below, "F2", tr(TextId::CompanionDeleteLast));
-    line(8, below + 15, "F3", tr(TextId::CompanionConnect));
-    line(154, below + 15, "F4", tr(TextId::Back));
 }
 // The "Connect phone" page: the code at the left, what it leads to at the right.
 void ApplicationView::connectPhone(const char *code, const char *network, const char *password, const char *address) {

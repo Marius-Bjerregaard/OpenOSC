@@ -4,6 +4,7 @@
 import argparse
 import csv
 import gzip
+from dataclasses import dataclass
 from hashlib import sha256
 from http.client import HTTPException
 from io import BytesIO
@@ -26,12 +27,44 @@ import i18n
 import package_image
 
 ROOT = Path(__file__).resolve().parents[1]
-ESP = ROOT / "src/esp32c3"
+ESP = ROOT / "src/esp32"
 ESP_BUILD = ESP / ".pio/build"
-OUTPUT = ROOT / "build/esp32c3"
-RECOVERY = "esp32c3-recovery"
-APP = "esp32c3-supermini"
-PANEL_APP = "esp32c3-supermini-panel"
+
+
+@dataclass(frozen=True)
+class EspTarget:
+    """A Wireless Module MCU built from the shared src/esp32 project."""
+
+    key: str  # The ESP-IDF target name and the PlatformIO environment prefix.
+    chip: str
+    chip_id: int  # esp_chip_id_t in the image header.
+
+    @property
+    def app(self):
+        return f"{self.key}-supermini"
+
+    @property
+    def panel_app(self):
+        return f"{self.key}-supermini-panel"
+
+    @property
+    def recovery(self):
+        return f"{self.key}-recovery"
+
+    def output(self, panel=False):
+        output = ROOT / "build" / self.key
+        return output / "panel" if panel else output
+
+    def image(self, suffix=""):
+        return f"OpenOSC-Companion-{self.chip}{suffix}.bin"
+
+    def archive(self, version):
+        return f"OpenOSC-{self.chip}-v{version}.zip"
+
+
+ESP32C3 = EspTarget("esp32c3", "ESP32-C3", 0x0005)
+ESP32S3 = EspTarget("esp32s3", "ESP32-S3", 0x0009)
+ESP_TARGETS = (ESP32C3, ESP32S3)
 PANEL_ASSET = "openosc-panel.html.gz"
 PANEL_RELEASES = "https://github.com/Fyfar/openosc-panel/releases"
 PANEL_SIZE_LIMIT = 218_000  # The upstream CI limit for the companion bundle.
@@ -64,6 +97,13 @@ def download_panel(output, tag=None):
     except (OSError, EOFError, zlib.error) as error:
         raise ValueError(f"Invalid OpenOSC Panel gzip bundle: {error}") from error
 
+    stage_panel(output, data)
+    print(f"OpenOSC Panel from {url} ({len(data):,} bytes, SHA-256 {sha256(data).hexdigest()})", flush=True)
+    return data
+
+
+def stage_panel(output, data):
+    """Place a checked Panel bundle where a -panel PlatformIO environment embeds it."""
     output.mkdir(parents=True, exist_ok=True)
     asset = output / PANEL_ASSET
     if not asset.is_file() or asset.read_bytes() != data:
@@ -71,8 +111,6 @@ def download_panel(output, tag=None):
             staged = Path(directory) / PANEL_ASSET
             staged.write_bytes(data)
             staged.replace(asset)
-    print(f"OpenOSC Panel from {url} ({len(data):,} bytes, SHA-256 {sha256(data).hexdigest()})", flush=True)
-    return data
 
 
 def partitions():
@@ -89,11 +127,21 @@ def ota_selection(size):
     return entry.ljust(size, b"\xff")
 
 
-def esp_image(path, version):
+def check_chip(path, image, target):
+    # esp_image_header_t: magic at byte 0 and the 16-bit esp_chip_id_t at byte 12.
+    if image[:1] != b"\xe9" or len(image) < 24:
+        raise ValueError(f"{path} is not an ESP image")
+    chip_id = struct.unpack_from("<H", image, 12)[0]
+    if chip_id != target.chip_id:
+        raise ValueError(f"{path} was built for chip ID {chip_id}, expected {target.chip} ({target.chip_id})")
+
+
+def esp_image(path, version, target):
     image = path.read_bytes()
+    check_chip(path, image, target)
     # esp_app_desc_t follows the 24-byte image header and the 8-byte segment header.
     descriptor = image[32:80]
-    if image[:1] != b"\xe9" or len(descriptor) != 48 or descriptor[:4] != struct.pack("<I", 0xABCD5432):
+    if len(descriptor) != 48 or descriptor[:4] != struct.pack("<I", 0xABCD5432):
         raise ValueError(f"{path} has no ESP application descriptor")
     embedded = descriptor[16:48].split(b"\0", 1)[0]
     if embedded != version.encode("ascii"):
@@ -101,15 +149,20 @@ def esp_image(path, version):
     return image
 
 
-def package(build, output, version, app_environment=APP, *, panel=None):
+def package(target, build, version, *, panel=None):
     layout = partitions()
-    app = esp_image(build / app_environment / "firmware.bin", version)
-    recovery = esp_image(build / RECOVERY / "firmware.bin", version)
-    table = (build / RECOVERY / "partitions.bin").read_bytes()
+    app_environment = target.app if panel is None else target.panel_app
+    output = target.output(panel is not None)
+    app = esp_image(build / app_environment / "firmware.bin", version, target)
+    recovery = esp_image(build / target.recovery / "firmware.bin", version, target)
+    bootloader_path = build / target.recovery / "bootloader.bin"
+    bootloader = bootloader_path.read_bytes()
+    check_chip(bootloader_path, bootloader, target)
+    table = (build / target.recovery / "partitions.bin").read_bytes()
     if table != (build / app_environment / "partitions.bin").read_bytes():
-        raise RuntimeError("The two ESP32-C3 builds used different partition tables")
+        raise RuntimeError(f"The two {target.chip} builds used different partition tables")
     regions = [
-        (0x0000, 0x8000, (build / RECOVERY / "bootloader.bin").read_bytes()),
+        (0x0000, 0x8000, bootloader),
         (0x8000, 0x1000, table),
         (*layout["otadata"], ota_selection(layout["otadata"][1])),
         (*layout["factory"], recovery),
@@ -118,15 +171,15 @@ def package(build, output, version, app_environment=APP, *, panel=None):
     merged = bytearray()
     for offset, capacity, data in regions:
         if len(merged) > offset or len(data) > capacity:
-            raise RuntimeError(f"ESP32-C3 image does not fit the region at 0x{offset:x}")
+            raise RuntimeError(f"{target.chip} image does not fit the region at 0x{offset:x}")
         merged.extend(b"\xff" * (offset - len(merged)))
         merged.extend(data)
     if panel is not None and (panel not in app or panel not in merged):
-        raise ValueError("The downloaded OpenOSC Panel bundle is missing from an ESP32-C3 image")
+        raise ValueError(f"The downloaded OpenOSC Panel bundle is missing from an {target.chip} image")
     output.mkdir(parents=True, exist_ok=True)
-    ota = output / "OpenOSC-Companion-ESP32-C3.bin"
-    web_recovery = output / "OpenOSC-Companion-ESP32-C3-Recovery.bin"
-    usb = output / "OpenOSC-Companion-ESP32-C3-USB.bin"
+    ota = output / target.image()
+    web_recovery = output / target.image("-Recovery")
+    usb = output / target.image("-USB")
     ota.write_bytes(app)
     web_recovery.write_bytes(recovery)
     usb.write_bytes(merged)
@@ -173,39 +226,59 @@ def build_stm32(version, staged, boards=None, languages=None):
                     zip_file(translations, f"{firmware.stem}-v{version}-en-{locale.code}.OSC", data)
 
 
-def esp_members(version, esp_images):
+def esp_members(target, version, esp_images):
     usb, ota, recovery = esp_images
+    prefix = f"{target.key}-addon"
     return (
-        (usb, f"esp32c3-addon-v{version}.bin"),
-        (ota, f"esp32c3-addon-app-v{version}.bin"),
-        (recovery, f"esp32c3-addon-recovery-v{version}.bin"),
+        (usb, f"{prefix}-v{version}.bin"),
+        (ota, f"{prefix}-app-v{version}.bin"),
+        (recovery, f"{prefix}-recovery-v{version}.bin"),
     )
 
 
-def stage_release(version, esp_images, release, boards=None, languages=None):
+def stage_esp(version, esp_packages, staged):
+    """Write one ZIP per Wireless Module target and return the names of its members."""
+    members = set()
+    for target, esp_images in esp_packages:
+        target_members = esp_members(target, version, esp_images)
+        with ZipFile(staged / target.archive(version), "w") as archive:
+            for source, name in target_members:
+                zip_file(archive, name, source.read_bytes())
+        members.update(name for _, name in target_members)
+    return members
+
+
+def stage_release(version, esp_packages, release, *, esp_only=False, boards=None, languages=None):
     output = release / "assets"
     output.mkdir(parents=True, exist_ok=True)
-    members = esp_members(version, esp_images)
     with TemporaryDirectory(prefix=".staging-", dir=release) as directory:
         staged = Path(directory)
-        build_stm32(version, staged, boards, languages)
-        with ZipFile(staged / f"OpenOSC-ESP32-C3-v{version}.zip", "w") as archive:
-            for source, name in members:
-                zip_file(archive, name, source.read_bytes())
+        if not esp_only:
+            if boards is None and languages is None:
+                build_stm32(version, staged)
+            else:  # The fork's --boards and --languages.
+                build_stm32(version, staged, boards, languages)
+        # Releases before the ZIP layout staged these same generated images individually.
+        legacy = stage_esp(version, esp_packages, staged)
 
         files = sorted(staged.iterdir())
-        legacy = {name for _, name in members}
-        unexpected = {path.name for path in output.iterdir()} - {path.name for path in files} - legacy
-        if unexpected:
-            raise ValueError(f"Unexpected files in {output}: {', '.join(sorted(unexpected))}. Use --release-dir for a separate build.")
-        checksums = [f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in files]
+        kept = []
+        if esp_only:
+            # Keep the instrument files of an earlier full build in the same release.
+            replaced = {path.name for path in files} | legacy
+            kept = sorted(path for path in output.iterdir() if path.name not in replaced)
+        else:
+            unexpected = {path.name for path in output.iterdir()} - {path.name for path in files} - legacy
+            if unexpected:
+                raise ValueError(f"Unexpected files in {output}: {', '.join(sorted(unexpected))}. Use --release-dir for a separate build.")
+        checksums = [f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                     for path in sorted(files + kept, key=lambda path: path.name)]
         manifest = staged / "SHA256SUMS"
         manifest.write_text("".join(checksums), encoding="ascii")
         for path in files:
             destination = output / path.name
             path.replace(destination)
             print(destination)
-        # Releases before the ZIP layout staged these same generated images individually.
         for name in legacy:
             (output / name).unlink(missing_ok=True)
         manifest.replace(release / "SHA256SUMS")
@@ -213,8 +286,9 @@ def stage_release(version, esp_images, release, boards=None, languages=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--esp32-only", action="store_true", help="Build and package only the ESP32-C3 companion")
-    parser.add_argument("--panel", action="store_true", help="Include the OpenOSC Panel bundle in the ESP32-C3 companion")
+    parser.add_argument("--esp32-only", action="store_true",
+                        help="Build only the Wireless Module images. Add --release-dir to stage both ZIPs.")
+    parser.add_argument("--panel", action="store_true", help="Include the OpenOSC Panel bundle in the Wireless Module images")
     parser.add_argument("--panel-tag", help="Fetch a specific OpenOSC Panel release tag instead of latest")
     parser.add_argument("--release-dir", type=Path, help="Stage release assets here instead of build/releases/vX.Y.Z")
     parser.add_argument("--boards", help="Comma-separated boards to build (zt703s, zt706s); default: all")
@@ -239,26 +313,30 @@ def main():
         unknown = languages - {locale.code for locale in i18n.load()}
         if unknown:
             parser.error(f"--languages: unknown {', '.join(sorted(unknown))}")
-    esp_only = options.esp32_only
-    app_environment = PANEL_APP if options.panel else APP
-    output = OUTPUT / "panel" if options.panel else OUTPUT
     panel = None
     if options.panel:
         try:
-            panel = download_panel(output, options.panel_tag)
+            panel = download_panel(ESP_TARGETS[0].output(panel=True), options.panel_tag)
         except (OSError, HTTPException, ValueError) as error:
             parser.error(f"Cannot prepare the OpenOSC Panel release bundle. {error}")
-    for environment in (app_environment, RECOVERY):
+        for target in ESP_TARGETS[1:]:
+            stage_panel(target.output(panel=True), panel)
+    environments = [environment for target in ESP_TARGETS
+                    for environment in (target.app if panel is None else target.panel_app, target.recovery)]
+    for environment in environments:
         build = ESP_BUILD / environment
         description = build / "project_description.json"
         # PlatformIO reuses its CMake results when only the shared VERSION file changes.
         if description.is_file() and json.loads(description.read_text(encoding="utf-8")).get("project_version") != version:
             (build / "CMakeCache.txt").unlink(missing_ok=True)
-    subprocess.run(["pio", "run", "-d", str(ESP), "-e", app_environment, "-e", RECOVERY], cwd=ROOT, check=True)
-    esp_images = package(ESP_BUILD, output, version, app_environment, panel=panel)
-    if not esp_only:
-        release = options.release_dir or ROOT / "build/releases" / f"v{version}"
-        stage_release(version, esp_images, release.resolve(), boards, languages)
+    command = ["pio", "run", "-d", str(ESP)] + [arg for environment in environments for arg in ("-e", environment)]
+    subprocess.run(command, cwd=ROOT, check=True)
+    esp_packages = [(target, package(target, ESP_BUILD, version, panel=panel)) for target in ESP_TARGETS]
+    if options.esp32_only and options.release_dir is None:
+        return
+    release = options.release_dir or ROOT / "build/releases" / f"v{version}"
+    stage_release(version, esp_packages, release.resolve(), esp_only=options.esp32_only,
+                  boards=boards, languages=languages)
 
 
 if __name__ == "__main__":

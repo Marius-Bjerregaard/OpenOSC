@@ -29,7 +29,6 @@ void ApplicationView::build(const Theme &theme) {
     if (generatorIndicator_) lv_obj_delete(generatorIndicator_);
     if (usbIndicator_) lv_obj_delete(usbIndicator_);
     if (wifiIndicator_) lv_obj_delete(wifiIndicator_);
-    if (bluetoothIndicator_) lv_obj_delete(bluetoothIndicator_);
     if (fps_) lv_obj_delete(fps_);
     if (trigger_) lv_obj_delete(trigger_);
     if (edge_) lv_obj_delete(edge_);
@@ -72,11 +71,8 @@ void ApplicationView::build(const Theme &theme) {
     generatorOn_ = false;
     usbIndicator_ = ui::StatusIcons::usb(screen, Layout::Usb.x, 4, theme.accent);
     lv_obj_set_hidden(usbIndicator_,true); usbConnected_ = false;
-    wifiIndicator_ = ui::StatusIcons::wifi(screen, Layout::Usb.x, 4, theme.accent);
-    bluetoothIndicator_ = ui::StatusIcons::bluetooth(screen, Layout::Usb.x, 4, theme.accent);
-    lv_obj_set_hidden(wifiIndicator_, true);
-    lv_obj_set_hidden(bluetoothIndicator_, true);
-    wireless_ = Wireless::None; // The controller reports the radio again on its next pass.
+    wifiIndicator_ = ui::StatusIcons::wifi(screen, Layout::WifiIconClockOff.x, 4, theme.accent);
+    lv_obj_set_hidden(wifiIndicator_,true); wireless_ = companion::Wireless::Hidden;
     overview_.create(screen, theme);
     edge_ = lv_line_create(screen);
     lv_obj_set_pos(edge_,Layout::edge(Layout::Trigger).x,5);
@@ -124,12 +120,15 @@ void ApplicationView::refreshIndicators() {
     // right side (overview, USB, GEN) lies past the widest state and never gives way.
     using Layout = ui::StatusBarLayout;
     statusRight_ = host_.statusRight();
-    const bool scope = mode_ == MeasurementMode::Oscilloscope && !bodeHeader_;
+    const bool scope = overviewShown();
     overview_.visible(scope);
     const bool trigger = scope && trigger_ && edge_ && Layout::trigger(statusRight_);
     if (trigger_) lv_obj_set_hidden(trigger_, !trigger);
     if (edge_) lv_obj_set_hidden(edge_, !trigger);
     if (channelTag_) lv_obj_set_hidden(channelTag_, !trigger || channelTagChannel_ == NoTriggerChannel);
+    const bool dense = scope && battery_.text() && wirelessShown();
+    if (usbIndicator_) lv_obj_set_hidden(usbIndicator_, !usbConnected_ ||
+        (dense && !Layout::clear(statusRight_, Layout::UsbDense2)));
     placeFps();
     placeClock();
 }
@@ -139,20 +138,26 @@ void ApplicationView::raiseStatusIndicator(lv_obj_t *indicator) {
 // The run profile glyph: enabled in the Scope, left of the battery; beside a text battery USB, GEN and
 // the overview close up. Moved only when the setting, the mode or the battery display changes (never
 // by a reading, a state or the profile); the glyph unless no profile runs. No pill reaches either.
+// The wireless glyph joins this row: left of the clock glyph (or the battery), and a text battery with
+// it closes the USB/GEN/overview chain one step further up (Dense2) to clear it.
 void ApplicationView::placeClock() {
     if (!clock_ || !usbIndicator_ || !generatorIndicator_ || !overview_.root()) return;
     using Layout = ui::StatusBarLayout;
     const bool on = clockEnabled_ && mode_ == MeasurementMode::Oscilloscope;
-    const uint8_t layout = !on ? 0 : battery_.text() ? 2 : 1;
+    const bool textBattery = battery_.text();
+    const bool dense2 = overviewShown() && textBattery && wirelessShown();
+    const bool dense1 = overviewShown() && textBattery && !wirelessShown() && on;
+    const uint8_t layout = (textBattery ? 1 : 0) | (on ? 2 : 0) | (dense1 ? 4 : 0) | (dense2 ? 8 : 0);
     if (layout != clockLayout_) {
         clockLayout_ = layout;
-        const bool dense = layout == 2;
-        lv_obj_set_x(usbIndicator_, (dense ? Layout::UsbDense : Layout::Usb).x);
-        if (wifiIndicator_) lv_obj_set_x(wifiIndicator_, (dense ? Layout::UsbDense : Layout::Usb).x);
-        if (bluetoothIndicator_) lv_obj_set_x(bluetoothIndicator_, (dense ? Layout::UsbDense : Layout::Usb).x);
-        lv_obj_set_x(generatorIndicator_, (dense ? Layout::GeneratorDense : Layout::Generator).x);
-        lv_obj_set_x(overview_.root(), (dense ? Layout::OverviewDense : Layout::Overview).x);
-        lv_obj_set_pos(clock_, Layout::clock(dense).x, Layout::clockY(dense));
+        // The chain clears the leftmost glyph on the right: the wireless glyph sits left of the clock
+        // glyph, which sits left of the battery. Only a text battery needs the room; the widest icon
+        // glyph (285) still clears the overview's usual right edge (282), so it never closes up.
+        lv_obj_set_x(usbIndicator_, (dense2 ? Layout::UsbDense2 : dense1 ? Layout::UsbDense : Layout::Usb).x);
+        lv_obj_set_x(generatorIndicator_, (dense2 ? Layout::GeneratorDense2 : dense1 ? Layout::GeneratorDense : Layout::Generator).x);
+        lv_obj_set_x(overview_.root(), (dense2 ? Layout::OverviewDense2 : dense1 ? Layout::OverviewDense : Layout::Overview).x);
+        lv_obj_set_pos(clock_, Layout::clock(textBattery).x, Layout::clockY(textBattery));
+        if (wifiIndicator_) lv_obj_set_x(wifiIndicator_, Layout::wifi(textBattery, on).x);
     }
     const bool visible = on && ui::ProfileGlyph::shown(clockMode_);
     if (visible == !lv_obj_is_hidden(clock_)) return;
@@ -195,11 +200,13 @@ void ApplicationView::drawClock(lv_event_t *event) {
             lv_draw_rect(layer, &ink, &run);
         }
 }
-// The counter has its own column; only a pill wide enough to reach it hides it.
+// The counter has its own column; only a pill wide enough to reach it hides it. Dense2 (text battery +
+// wireless glyph) puts USB on the counter's column, so there the counter yields.
 void ApplicationView::placeFps(bool force) {
     using Layout = ui::StatusBarLayout;
     if (!fps_ || !trigger_) return; // Not built yet.
-    const bool visible = fpsWanted_ && Layout::clear(statusRight_, Layout::Fps) && !bodeHeader_;
+    const bool visible = fpsWanted_ && Layout::clear(statusRight_, Layout::Fps) && !bodeHeader_ &&
+        !(overviewShown() && battery_.text() && wirelessShown() && usbConnected_);
     if (!force && visible == fpsVisible_) return;
     fpsVisible_ = visible;
     lv_obj_set_hidden(fps_, !visible);
@@ -316,9 +323,7 @@ void ApplicationView::paintStatusIndicators() {
         battery_.colors();
     }
     lv_obj_set_style_image_recolor(usbIndicator_, lv_color_hex(usb), 0);
-    wirelessAccent_ = usb;
-    wirelessMuted_ = muted;
-    showWireless();
+    paintWireless();
     lv_obj_set_style_image_recolor(generatorIndicator_, lv_color_hex(generator), 0);
     ui::Elements::textColor(fps_, muted);
 }
@@ -366,26 +371,33 @@ void ApplicationView::generatorActive(bool enabled) {
 }
 void ApplicationView::usbConnected(bool connected) {
     if (usbConnected_ == connected) return;
-    usbConnected_ = connected; lv_obj_set_hidden(usbIndicator_,!connected);
+    usbConnected_ = connected;
+    refreshIndicators();
     if (connected) raiseStatusIndicator(usbIndicator_);
-    showWireless();
 }
-void ApplicationView::wireless(Wireless radio, bool linked) {
-    if (wireless_ == radio && wirelessLinked_ == linked) return;
-    wireless_ = radio;
-    wirelessLinked_ = linked;
-    showWireless();
+void ApplicationView::wireless(companion::Wireless state, Bluetooth bluetooth) {
+    if (!wifiIndicator_ || (wireless_ == state && bluetooth_ == bluetooth)) return;
+    const bool wasShown = wirelessShown();
+    wireless_ = state;
+    bluetooth_ = bluetooth;
+    lv_obj_set_hidden(wifiIndicator_, !wirelessShown());
+    if (bluetooth != Bluetooth::None) ui::StatusIcons::bluetooth(wifiIndicator_);
+    else ui::StatusIcons::wifiJoining(wifiIndicator_, state == companion::Wireless::Joining);
+    paintWireless();
+    if (wirelessShown() && !wasShown) raiseStatusIndicator(wifiIndicator_);
+    // Shown or hidden: the glyph joins or leaves the row, so the chain a text battery pushes closes up
+    // (Dense2) or opens and the counter yields or takes back its right end.
+    if (wirelessShown() != wasShown) refreshIndicators();
 }
-// One icon in the USB place: USB while a host is connected, else the module's radio.
-void ApplicationView::showWireless() {
-    if (!wifiIndicator_ || !bluetoothIndicator_) return;
-    const Wireless radio = usbConnected_ ? Wireless::None : wireless_;
-    lv_obj_set_hidden(wifiIndicator_, radio != Wireless::Wifi);
-    lv_obj_set_hidden(bluetoothIndicator_, radio != Wireless::Bluetooth);
-    lv_obj_t *icon = radio == Wireless::Wifi ? wifiIndicator_ : radio == Wireless::Bluetooth ? bluetoothIndicator_ : nullptr;
-    if (!icon) return;
-    lv_obj_set_style_image_recolor(icon, lv_color_hex(wirelessLinked_ ? wirelessAccent_ : wirelessMuted_), 0);
-    raiseStatusIndicator(icon);
+// The accent of the status bar (the DMM palette's when it colours the shell, as USB's), muted while Idle.
+void ApplicationView::paintWireless() {
+    if (!wifiIndicator_) return;
+    const auto &theme = shown();
+    const bool shell = mode_ == MeasurementMode::Multimeter && ui::MeterStyles::colorsShell(meter_.paletteScheme());
+    const bool idle = bluetooth_ == Bluetooth::None ? wireless_ == companion::Wireless::Idle : bluetooth_ == Bluetooth::Waiting;
+    const uint32_t ink = shell ? (idle ? meter_.look().palette.muted : meter_.look().palette.accent)
+                               : (idle ? theme.muted : theme.accent);
+    lv_obj_set_style_image_recolor(wifiIndicator_, lv_color_hex(ink), 0);
 }
 void ApplicationView::notify(Tooltip kind, const char *text, uint32_t now, Notice notice) {
     if (!Tooltips::shown(tooltipsHidden_, kind)) return; // Before LVGL: a hidden kind costs nothing.

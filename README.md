@@ -1,12 +1,6 @@
 # OpenOSC
 
-[![Total release downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.total&label=downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
-[![ZT703S firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ZT703S&label=ZT703S%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
-[![ZT706S firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ZT706S&label=ZT706S%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
-[![Localized firmware ZIP downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.localized&label=localized%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
-[![ESP32-C3 firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbve%2FOpenOSC%2Fdownload-badges%2Fdownloads.json&query=%24.ESP32C3&label=ESP32-C3%20downloads&color=brightgreen&style=plastic)](https://github.com/bve/OpenOSC/releases)
-[![Latest release](https://img.shields.io/github/v/release/bve/OpenOSC?style=plastic)](https://github.com/bve/OpenOSC/releases/latest)
-[![GitHub stars](https://img.shields.io/github/stars/bve/OpenOSC?style=plastic)](https://github.com/bve/OpenOSC/stargazers)
+[![Total release downloads](https://github.com/bve/OpenOSC/raw/refs/tags/download-badges/downloads-total.svg)](https://github.com/bve/OpenOSC/releases)
 [![Trending on Trendoday](https://trendoday.com/badge/github/repo/bve/openosc.svg?theme=dark)](https://trendoday.com/github/repo/bve/openosc)
 <a href="https://upstar.dev/r/bve/OpenOSC"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/bve/OpenOSC/rank-card-dark.svg"><img alt="Upstar" src="https://upstar.dev/badge/bve/OpenOSC/rank-card.svg" width="250" height="55"></picture></a>
 <a href="https://upstar.dev/t/embedded/week/2026-11-23"><picture><source media="(prefers-color-scheme: dark)" srcset="https://upstar.dev/badge/bve/OpenOSC/award/embedded-dark.svg"><img alt="Upstar: #3 Riser Of The Week in Embedded, November 23–29, 2026" src="https://upstar.dev/badge/bve/OpenOSC/award/embedded.svg" width="250" height="55"></picture></a>
@@ -170,7 +164,7 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 - Two channels, up to 512K points, selectable performance profiles and CH1 interleave up to 280 MS/s (experimental on ZT703S)
 - Auto Setup, Roll, zoom and pan, channel calibration, and edge, pulse-width, runt, rise/fall and video triggering
 - Measurements, cursors, a hardware frequency counter, XY, MATH, FFT, reference traces, persistence and waveform density
-- UART, RS-232, RS-485, DMX512, I²C, SPI, LIN, CAN, ISO CAN FD, 1-Wire, Modbus RTU, WS2812, IR (NEC) and MDIO decoding with CSV export
+- UART, RS-232, RS-485, DMX512, I²C, SPI, LIN, CAN, ISO CAN FD, 1-Wire, Modbus RTU, WS2812, IR (NEC, RC-5, RC-6), MDIO, MAVLink, SBUS, CRSF and DShot decoding with CSV export
 - Bode analysis with gain, phase and stability margins
 - Compressed CSV and RAW waveform export and on-device file management
 
@@ -192,7 +186,9 @@ Captured on a ZT703S running OpenOSC. The Bode screens replay a recorded twin-T 
 - Selectable USB controller modes with automatic activation
 - Rigol DS and OWON XDM1041 command profiles and [desktop SCPI extensions](docs/SCPI_DESKTOP.md)
 - Web and desktop clients from contributors. [OpenOSC Panel](https://github.com/Fyfar/openosc-panel) · [zoyi_gui](https://github.com/fletto2/zoyi_gui)
-- Wi-Fi and Bluetooth LE SCPI with the optional [ESP32-C3 companion for ZT703S](src/esp32c3/README.md)
+- Wi-Fi and Bluetooth LE SCPI with the optional [ESP32-C3 or ESP32-S3 companion for ZT703S](src/esp32/README.md)
+- Wireless Module power and Wi-Fi mode restored at startup, a status bar Wi-Fi indicator and
+  automatic clock sync. [Startup and status bar](src/esp32/README.md#startup-and-status-bar)
 
 **Interface and files**
 
@@ -369,8 +365,9 @@ safety copy for the unlikely case that the block itself is ever damaged.
 
 In OpenOSC, open **Settings → Files & USB → Recovery USB files** and connect the USB cable.
 Copy the images from `openosc/SCREENSHOTS` on the Recovery drive, then safely eject the drive.
-The device records timestamps after **Wireless Module → Sync time**. Otherwise new screenshots
-have no timestamp on the drive. Some systems display January 1, 1980 for an unset FAT timestamp.
+The device records timestamps once it has the time from the Wireless Module. OpenOSC fetches it
+automatically when the module has valid time, and **Wireless Module → Sync time** fetches it on
+demand. Otherwise new screenshots have no timestamp on the drive. Some systems display January 1, 1980 for an unset FAT timestamp.
 
 ## Building
 
@@ -388,8 +385,9 @@ next to that directory. The script stages these files.
 - One `.ZTK` Recovery and one English `.OSC` for each model.
 - `OpenOSC-Localized-Firmware-vX.Y.Z.zip` with both models' English + German, English + Chinese,
   English + Russian, English + Spanish, English + Ukrainian and English + French `.OSC` files.
-- `OpenOSC-ESP32-C3-vX.Y.Z.zip` with the USB installer, the module app update and the module Recovery
-  update. [Wireless Module installation](src/esp32c3/README.md#build-and-install)
+- `OpenOSC-ESP32-C3-vX.Y.Z.zip` and `OpenOSC-ESP32-S3-vX.Y.Z.zip`, each with the USB installer, the
+  module app update and the module Recovery update for that SuperMini board.
+  [Wireless Module installation](src/esp32/README.md#build-and-install)
 
 GitHub Actions runs this build on pushes and pull requests. Download the installable packages and
 checksums from the **OpenOSC-firmware** artifact on the workflow run.
@@ -425,7 +423,7 @@ The STM32 dependencies are included in [`vendor/`](vendor):
 - ArduinoJson 6.21.5 (MIT)
 - IBM Plex Sans, Noto Sans Mono and Noto Sans SC fonts (SIL OFL 1.1)
 
-Each component keeps its own license file. The optional ESP32-C3 companion includes [Arm CMSIS-DAP](src/esp32c3/main/swd/arm) and builds against ESP-IDF.
+Each component keeps its own license file. The optional ESP32-C3 and ESP32-S3 companion includes [Arm CMSIS-DAP](src/esp32/main/swd/arm) and builds against ESP-IDF.
 
 ## Contributing
 

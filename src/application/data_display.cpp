@@ -98,6 +98,9 @@ void ApplicationController::refreshSoftKeys() {
         else generator = {generatorEditor_.wave() ? Generator::Wave : Generator::Params, editing, nullptr};
         view_.softKeys(&view_.generatorKeys(generator));
         return;
+#if defined(__arm__)
+    } else if (panel_ == Panel::Companion && companionSoftKeys(keys)) {
+#endif
     } else if (panel_ != Panel::None) keys = Keys::list(editing);
     else if (decoderScreen()) { // Plan §4.4: Protocol, View, Jump (HOLD only), back to the Scope or Detail back.
         static constexpr TextId views[] = {TextId::DecodeViewWave, TextId::DecodeViewSplit, TextId::MsgTable};

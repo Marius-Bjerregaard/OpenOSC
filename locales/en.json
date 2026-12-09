@@ -196,6 +196,7 @@
         "settings_clear_waveforms": "Clear waveforms",
         "settings_about": "About",
         "settings_storage": "Storage",
+        "settings_memory": "Memory",
         "settings_performance": "Performance",
         "settings_power": "Power",
         "settings_restore_settings": "Restore settings",
@@ -250,6 +251,7 @@
         "page_tooltips": "TOOLTIPS",
         "page_about": "ABOUT",
         "page_storage": "STORAGE",
+        "page_memory": "MEMORY",
         "settings_language": "Language",
         "settings_path": {
             "full": "Settings",
@@ -348,6 +350,34 @@
         "storage_free_failed": "Cannot read free space ({code})",
         "storage_full": "Storage full",
         "storage_free": "Free: {size} KiB",
+        "memory_static": {
+            "full": "Static, KiB",
+            "short": "KiB"
+        },
+        "memory_used": "Used",
+        "memory_free": "Free",
+        "memory_size": "Size",
+        "memory_gui_heap": {
+            "full": "GUI heap",
+            "short": "Heap"
+        },
+        "memory_heap_detail": {
+            "full": "Peak {peak}, largest free block {block}",
+            "short": "Peak {peak}, largest block {block}",
+            "compact": "Peak {peak}, block {block}",
+            "args": [
+                "peak",
+                "block"
+            ]
+        },
+        "memory_note": {
+            "full": "{stack} free is stack room; the GUI heap is in {heap}",
+            "short": "{stack} free: stack; GUI heap in {heap}",
+            "args": [
+                "stack",
+                "heap"
+            ]
+        },
         "gain_probe_ratio": {
             "full": "{numerator}:{denominator} (input CH{channel})",
             "args": [
@@ -508,9 +538,17 @@
         "msg_no_record_to_zoom": "No record to zoom",
         "msg_maximum_zoom": "Maximum zoom",
         "msg_minimum_zoom": "Minimum zoom",
-        "msg_detect_baud_decoder_busy": "Detect baud: decoder busy",
-        "msg_detect_baud_needs_hold_the_record_to": "Detect baud needs HOLD (the record to measure)",
+        "msg_detect_baud_decoder_busy": "Detect baud: decoder busy\nWait until it finishes, then MENU again",
+        "msg_detect_baud_needs_hold_the_record_to": "Detect baud needs a held record\nCapture a few characters, press HOLD, then MENU",
         "msg_detect_baud_check_the_source_and_scale": "Detect baud: check the source and scale",
+        "msg_detect_baud_cannot_measure": {
+            "full": "Detect baud cannot measure\n{reason}",
+            "note": "The second line is one of the decoder's source texts (decode_channel_off, decode_coupling, decode_no_scale, decode_threshold_outside)"
+        },
+        "msg_detect_baud_few_edges": "No baud rate: too few clean edges\nCapture more characters or check the threshold",
+        "msg_detect_baud_bits_too_short": "No baud rate: bits too short to sample\nRaise the sample rate, then HOLD and MENU",
+        "msg_detect_baud_no_clean_rate": "No baud rate decodes cleanly\nCheck data bits, parity and stop bits, or capture more characters",
+        "msg_detect_baud_two_rates": "Two baud rates fit this record\nCapture other characters or set Baud by hand",
         "msg_raw_unavailable_jump_needs_the_decoded_record": "RAW UNAVAILABLE: Jump needs the decoded record held",
         "msg_cannot_retain_hold_frame_release_usb_waveform": "Cannot retain HOLD frame: release USB waveform",
         "msg_auto_setup": "Auto setup...",
@@ -676,7 +714,6 @@
         "msg_wireless_module": "WIRELESS MODULE",
         "msg_wi_fi_networks": "WI-FI NETWORKS",
         "msg_wi_fi_password": "WI-FI PASSWORD",
-        "msg_choose_and_add_each_character": "Choose and add each character",
         "msg_scanning": "Scanning...",
         "msg_select_a_network": "Select a network",
         "msg_disconnect_swd_debugger_before_enabling": "Disconnect SWD debugger before enabling",
@@ -1063,6 +1100,7 @@
         "meter_manual_junction": "Manual junction",
         "meter_temperature_units": "Temp units",
         "meter_serial": "Serial 115200",
+        "meter_diode_tones": "Diode tones",
         "meter_primary": "Primary",
         "meter_trend": "Trend",
         "trend_now": "Now",
@@ -1288,16 +1326,17 @@
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Sleep when idle",
         "companion_sync_time": "Sync time",
+        "companion_time_zone": "Time zone",
         "companion_utc": "UTC",
+        "companion_local_time": "Local time",
         "companion_network": "Network",
         "companion_address": "IPv4 address",
         "companion_ap_password": "AP password",
         "companion_ble_pin": "BLE PIN",
         "companion_development": "Development Mode",
-        "companion_character": "Character",
-        "companion_add_character": "Add character",
         "companion_delete_last": "Delete last",
         "companion_connect": "Connect",
+        "companion_space": "Space",
         "companion_secured": "Secured",
         "companion_open": "Open",
         "companion_wifi_signal": "Wi-Fi RSSI",
@@ -1317,7 +1356,6 @@
                 "signal"
             ]
         },
-        "companion_characters": "{count} chars",
         "companion_starting": "Starting",
         "companion_stopping": "Stopping",
         "companion_no_reply": "No reply",
@@ -1798,6 +1836,8 @@
         "decoder_parity": "Parity",
         "decoder_stop_bits": "Stop bits",
         "decoder_bit_order": "Bit order",
+        "decoder_dshot_bidirectional": "Bidirectional",
+        "decoder_dshot_normal": "Unidirectional",
         "decoder_idle_level": "Idle level",
         "decoder_sda_scl": "SDA / SCL",
         "decoder_sclk_data": "SCLK / data",
