@@ -12,6 +12,9 @@
 #endif
 
 // The module's version with the fork's build number (main/CMakeLists.txt), as the instrument shows it.
+#if __has_include("openosc_module_version.h")
+#include "openosc_module_version.h"
+#endif
 #ifndef OPENOSC_MODULE_VERSION
 #define OPENOSC_MODULE_VERSION "unknown"
 #endif

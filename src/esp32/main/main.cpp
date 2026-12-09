@@ -5,6 +5,7 @@
 #include "network_identity.hpp"
 #include "portal.hpp"
 #include "signal_snapshot.hpp"
+#include "target.hpp"
 #include "openosc/companion/device_info.hpp"
 #include "openosc/companion/protocol.hpp"
 #include "openosc/companion/startup.hpp"

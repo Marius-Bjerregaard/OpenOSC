@@ -28,4 +28,7 @@ set(openosc_module_version "${openosc_project_version}")
 if(NOT "$ENV{OPENOSC_FORK_BUILD}" STREQUAL "")
     string(APPEND openosc_module_version " $ENV{OPENOSC_FORK_BUILD}")
 endif()
-target_compile_definitions(${COMPONENT_LIB} PRIVATE "OPENOSC_MODULE_VERSION=\"${openosc_module_version}\"")
+# A generated header, not a -D: PlatformIO drops the quotes of a string definition.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/openosc_module_version.h"
+     "#define OPENOSC_MODULE_VERSION \"${openosc_module_version}\"\n")
+target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
