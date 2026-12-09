@@ -25,7 +25,10 @@ enum class Command : uint8_t {
     // the next saved network, if any, is the one for the next start.
     // Pairing: no data. Reply {Ok, 1 while a Bluetooth central waits for the PIN, else 0}; the instrument
     // shows the PIN meanwhile. Not user activity: the module's idle timer is not reset by it.
-    DeviceInfo = 0xE0, Forget, Pairing
+    // Awake: {minutes} (awake.hpp): how long Wi-Fi stays fully awake after it joins; sent after each wake.
+    // Known: {index}. Reply {Ok, count, index, 1 if it is the network in use, its name} for a saved network,
+    // or {Ok, count} past the last. JoinKnown: {name}: joins a saved network with its saved password.
+    DeviceInfo = 0xE0, Forget, Pairing, Awake, Known, JoinKnown
 };
 // Link: request {LinkVersion, speed index}, reply {result, LinkVersion, speed index}, at the speed the
 // link runs at. A module that does not know it, or the index, answers Failed (the instrument then asks

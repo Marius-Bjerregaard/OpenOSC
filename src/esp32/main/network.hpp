@@ -1,6 +1,7 @@
 #pragma once
 #include "bridge.hpp"
 #include "scpi_websocket.hpp"
+#include "openosc/companion/awake.hpp"
 #include "openosc/companion/known_networks.hpp"
 #include "openosc/companion/signal_levels.hpp"
 #include "openosc/companion/wifi_power.hpp"
@@ -63,6 +64,8 @@ public:
     bool setTcp(bool value);
     bool setIdle(uint8_t value);
     bool setWifiPower(uint8_t value);
+    // How long the radio stays fully awake after it joins (fork, Command::Awake; awake.hpp).
+    void awakeMinutes(uint8_t minutes) { if (awakeValid(minutes)) awakeMinutes_ = minutes; }
     bool setApPassword(const char *value, uint32_t now);
     Mode startupMode() const { return *ssid_ ? Mode::Station : Mode::AccessPoint; }
     bool scanning() const { return scanning_; }
@@ -101,7 +104,9 @@ private:
     uint8_t commandsStorage_[2 * sizeof(PortalRequest)]{};
     Mode mode_ = Mode::Off;
     bool up_ = false, sntp_ = false, tcp_ = false, scanning_ = false, dnsOffered_ = false, debug_ = false;
-    bool scpiLowLatency_ = false;
+    bool scpiLowLatency_ = false; // Power save off: an SCPI session, or the awake time after joining.
+    uint8_t awakeMinutes_ = DefaultAwakeMinutes;
+    uint32_t joinedAt_ = 0; // now when the network in use last came up; 0: not up.
     std::atomic<bool> scanDone_{false}, apClients_{false}, stationDisconnected_{false};
     std::atomic<bool> developmentAllowed_{false}, developmentEnabled_{false};
     std::atomic<uint8_t> wifiPower_{DefaultWifiPower};

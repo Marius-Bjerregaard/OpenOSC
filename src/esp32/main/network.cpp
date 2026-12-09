@@ -392,8 +392,12 @@ void Network::poll(uint32_t now) {
     else closeTcp();
     if (!debug_ && tcp_ && ip) webScpi_.poll(now, ip);
     else webScpi_.stop();
-    setScpiLowLatency(mode_ == Mode::Station && ip &&
-                      (bridge_.active(Bridge::Owner::WebSocket) || bridge_.active(Bridge::Owner::Relay)));
+    // The awake time (fork): no power save for a while after joining, so mDNS queries are answered.
+    const bool joined = mode_ == Mode::Station && ip;
+    if (!joined) joinedAt_ = 0;
+    else if (!joinedAt_) joinedAt_ = now | 1;
+    const bool awake = joined && awakeAfter(awakeMinutes_, uint32_t(now - joinedAt_));
+    setScpiLowLatency(awake || (joined && (bridge_.active(Bridge::Owner::WebSocket) || bridge_.active(Bridge::Owner::Relay))));
 }
 void Network::setScpiLowLatency(bool active) {
     if (active == scpiLowLatency_) return;

@@ -48,5 +48,65 @@
         "uk": "Сполучення Bluetooth: введіть цей PIN на телефоні",
         "fr": "Appairage Bluetooth : saisissez ce code PIN sur le téléphone",
         "da": "Bluetooth-parring: indtast denne PIN på telefonen"
+    },
+    "fork_known_networks": {
+        "en": "Known networks",
+        "de": "Bekannte Netze",
+        "zh-CN": "已知网络",
+        "ru": "Известные сети",
+        "es": "Redes conocidas",
+        "uk": "Відомі мережі",
+        "fr": "Réseaux connus",
+        "da": "Kendte netværk"
+    },
+    "fork_wifi_awake": {
+        "en": "Wi-Fi awake",
+        "de": "WLAN wach",
+        "zh-CN": "Wi-Fi 保持唤醒",
+        "ru": "Wi-Fi без сна",
+        "es": "Wi-Fi activo",
+        "uk": "Wi-Fi без сну",
+        "fr": "Wi-Fi éveillé",
+        "da": "Wi-Fi vågen"
+    },
+    "fork_always": {
+        "en": "Always",
+        "de": "Immer",
+        "zh-CN": "始终",
+        "ru": "Всегда",
+        "es": "Siempre",
+        "uk": "Завжди",
+        "fr": "Toujours",
+        "da": "Altid"
+    },
+    "fork_saved": {
+        "en": "Saved",
+        "de": "Gespeichert",
+        "zh-CN": "已保存",
+        "ru": "Сохранена",
+        "es": "Guardada",
+        "uk": "Збережена",
+        "fr": "Enregistré",
+        "da": "Gemt"
+    },
+    "fork_in_use": {
+        "en": "In use",
+        "de": "Aktiv",
+        "zh-CN": "使用中",
+        "ru": "Используется",
+        "es": "En uso",
+        "uk": "Використовується",
+        "fr": "Utilisé",
+        "da": "I brug"
+    },
+    "fork_no_saved_networks": {
+        "en": "No saved networks",
+        "de": "Keine gespeicherten Netze",
+        "zh-CN": "没有已保存的网络",
+        "ru": "Нет сохранённых сетей",
+        "es": "No hay redes guardadas",
+        "uk": "Немає збережених мереж",
+        "fr": "Aucun réseau enregistré",
+        "da": "Ingen gemte netværk"
     }
 }

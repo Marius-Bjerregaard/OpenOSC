@@ -218,7 +218,8 @@ public:
                     const bool user = frame.command == Command::Status ? (frame.size == 1 && (frame.data[0] & UserActivity))
                                                                       : frame.command != Command::Exchange &&
                                                                         frame.command != Command::DeviceInfo &&
-                                                                        frame.command != Command::Pairing;
+                                                                        frame.command != Command::Pairing &&
+                                                                        frame.command != Command::Awake;
                     if (frame.command == Command::Sleep && !frame.size && !network_.developmentEnabled()) sleepTimer.request(now);
                     else if (user) sleepTimer.activity(now);
                     if (sleepTimer.pending()) reply_.data[0] = uint8_t(Result::Sleeping);
@@ -495,6 +496,39 @@ private:
             ok = r.size == 0;
             if (ok) { reply_.data[1] = bluetooth_.pairing() ? 1 : 0; reply_.size = 2; }
             break;
+        case Command::Awake: // The instrument's setting, after each wake.
+            ok = r.size == 1 && awakeValid(r.data[0]);
+            if (ok) network_.awakeMinutes(r.data[0]);
+            break;
+        case Command::Known: { // The saved networks, one a request, for the instrument's menu.
+            const auto &known = network_.known();
+            ok = r.size == 1;
+            if (!ok) break;
+            reply_.data[1] = known.count;
+            reply_.size = 2;
+            if (r.data[0] < known.count) {
+                const auto &entry = known.entries[r.data[0]];
+                const size_t size = strnlen(entry.ssid, SsidBytes);
+                reply_.data[2] = r.data[0];
+                reply_.data[3] = network_.mode() == Mode::Station && !std::strcmp(entry.ssid, network_.ssid());
+                std::memcpy(reply_.data + 4, entry.ssid, size);
+                reply_.size = uint8_t(4 + size);
+            }
+            break;
+        }
+        case Command::JoinKnown: { // A saved network, with its saved password.
+            ok = r.size && r.size <= SsidBytes && !std::memchr(r.data, 0, r.size);
+            if (!ok) break;
+            char ssid[SsidBytes + 1]{};
+            std::memcpy(ssid, r.data, r.size);
+            const int at = network_.known().find(ssid);
+            if (at < 0 || portal_.updating()) { ok = false; break; }
+            KnownNetworks::Entry entry = network_.known().entries[at]; // join() reorders the list.
+            ok = network_.join(entry.ssid, entry.password, now);
+            std::memset(entry.password, 0, sizeof entry.password);
+            if (ok) wifiChosen(Mode::Station, now);
+            break;
+        }
         case Command::Forget: // From the instrument's menu: Bluetooth takes over at once when it was chosen.
             ok = r.size == 0 && !portal_.updating() && forgetNetwork(nullptr, now);
             if (ok && network_.mode() == Mode::Off && network_.preference().ble) enableBluetooth();

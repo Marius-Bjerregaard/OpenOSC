@@ -6,6 +6,12 @@
         "english": "Russian"
     },
     "strings": {
+        "fork_known_networks": "Известные сети",
+        "fork_wifi_awake": "Wi-Fi без сна",
+        "fork_always": "Всегда",
+        "fork_saved": "Сохранена",
+        "fork_in_use": "Используется",
+        "fork_no_saved_networks": "Нет сохранённых сетей",
         "fork_bluetooth_pairing": "Сопряжение Bluetooth: введите этот PIN на телефоне",
         "fork_forget_network": "Забыть сеть",
         "fork_colour_theme": "Цветовая тема",

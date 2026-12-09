@@ -56,6 +56,20 @@ bool Link::fileDue(uint32_t now) const {
 bool Link::autoClockDue(uint32_t now) const {
     return !utc_ && (status_.flags & Flag::TimeValid) && (!autoClockAt_ || uint32_t(now - autoClockAt_) >= 5000);
 }
+bool Link::loadKnown() {
+    if (state_ != State::On || knownRefused_) return false;
+    loadingKnown_ = true;
+    knownLoaded_ = 0;
+    return true;
+}
+bool Link::isKnown(const char *ssid) const {
+    for (unsigned i = 0; i < knownCount_; ++i) if (!std::strcmp(knownList_[i].ssid, ssid)) return true;
+    return false;
+}
+bool Link::joinKnown(const char *ssid) {
+    const size_t size = ssid ? std::strlen(ssid) : 0;
+    return size && size <= SsidBytes && request(Command::JoinKnown, reinterpret_cast<const uint8_t *>(ssid), size);
+}
 bool Link::pairingDue(uint32_t now) const {
     return !pairingRefused_ && state_ == State::On && (status_.flags & Flag::Ble) && int32_t(now - pairingAt_) >= 0;
 }
@@ -66,7 +80,8 @@ bool Link::workDue(uint32_t now) const {
     if (state_ == State::Starting) return int32_t(now - deadline_) >= 0;
     return state_ == State::Stopping || queuedCommand_ || int32_t(now - statusAt_) >= 0 ||
            (loadingNetworks_ && !(status_.flags & Flag::Scanning) && networkCount_ < status_.networks && networkCount_ < Networks) ||
-           exchangeDue(now) || fileDue(now) || autoClockDue(now) || pairingDue(now);
+           exchangeDue(now) || fileDue(now) || autoClockDue(now) || pairingDue(now) ||
+           awakeDue(now) || (state_ == State::On && loadingKnown_);
 }
 bool Link::deferCapture(uint32_t now) {
     if (state_ == State::Stopping) return true;
@@ -95,6 +110,8 @@ bool Link::begin() {
     infoRefused_ = false;
     pairing_ = pairingRefused_ = false;
     pairingAt_ = 0;
+    awakeDue_ = true; // The module starts with its default after each wake.
+    awakeRefused_ = knownRefused_ = loadingKnown_ = false;
     ++revision_;
     return true;
 }
@@ -167,7 +184,7 @@ void Link::launch(Command command, const uint8_t *data, unsigned size, uint32_t 
     pending_ = command;
     autoClockPending_ = autoClock;
     pendingWifiMode_ = command == Command::Mode && size == 1 && data[0] <= uint8_t(Mode::AccessPoint) ? data[0]
-                     : command == Command::Join ? uint8_t(Mode::Station) : NoWifiMode;
+                     : command == Command::Join || command == Command::JoinKnown ? uint8_t(Mode::Station) : NoWifiMode;
     if (command == Command::Buzzer || command == Command::BuzzerHold) buzzerAwaitingStatus_ = true;
     const auto kind = command == Command::Link ? Retry::Kind::Link : command == Command::Stream ? Retry::Kind::Long : Retry::Kind::Ordinary;
     retry_.start(kind, speedIndex(uart_.baud()), now,
@@ -260,6 +277,32 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         return;
     }
     if (frame.data[0] == uint8_t(Result::Sleeping)) { finish(usb, State::Off, TextId::MsgCompanionAsleepAfterInactivity); return; }
+    if (frame.command == Command::Awake) { // Not known to an older module (Failed): not sent again.
+        if (frame.data[0] != uint8_t(Result::Ok)) awakeRefused_ = true;
+        return;
+    }
+    if (frame.command == Command::Known) { // Not known to an older module (Failed): the menu says so.
+        if (frame.data[0] != uint8_t(Result::Ok) || frame.size < 2) {
+            knownRefused_ = frame.data[0] != uint8_t(Result::Ok);
+            loadingKnown_ = false;
+            ++revision_;
+            return;
+        }
+        const unsigned total = std::min<unsigned>(frame.data[1], KnownNetworks::Capacity);
+        if (knownLoaded_ < total && frame.size >= 4 && frame.data[2] == knownLoaded_ && unsigned(frame.size - 4) <= SsidBytes) {
+            auto &network = knownNext_[knownLoaded_++];
+            network = {};
+            network.inUse = frame.data[3];
+            std::memcpy(network.ssid, frame.data + 4, frame.size - 4);
+        }
+        if (knownLoaded_ >= total) {
+            std::memcpy(knownList_, knownNext_, sizeof knownList_);
+            knownCount_ = total;
+            loadingKnown_ = false;
+            ++revision_;
+        }
+        return;
+    }
     if (frame.command == Command::Pairing) { // Not known to an older module (Failed): not asked again.
         const bool waiting = frame.data[0] == uint8_t(Result::Ok) && frame.size >= 2 && frame.data[1];
         if (frame.data[0] != uint8_t(Result::Ok)) pairingRefused_ = true;
@@ -359,8 +402,14 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     case Command::DevelopmentMode:
         statusAt_ = now; // Refresh the acknowledged value in both interfaces.
         break;
+    case Command::Forget: // The saved list changed (fork).
+        loadKnown();
+        notice_ = TextId::Count; statusAt_ = now; ++revision_;
+        break;
     case Command::Mode:
     case Command::Join:
+    case Command::JoinKnown:
+        if (frame.command != Command::Mode) loadKnown(); // The network joined moves to the top (fork).
         confirmedWifiMode_ = pendingWifiMode_;
         statusAt_ = now;
         notice_ = TextId::Count;
@@ -648,6 +697,12 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         launch(Command::DeviceInfo, data, unsigned(info_.encode(data)), now);
         infoDue_ = false;
         infoAt_ = now + InfoSpacingMs;
+    } else if (awakeDue(now)) {
+        launch(Command::Awake, &awake_, 1, now);
+        awakeDue_ = false;
+    } else if (state_ == State::On && loadingKnown_) {
+        const uint8_t index = uint8_t(knownLoaded_);
+        launch(Command::Known, &index, 1, now);
     } else if (pairingDue(now)) {
         launch(Command::Pairing, nullptr, 0, now);
         pairingAt_ = now + PairingSpacingMs;

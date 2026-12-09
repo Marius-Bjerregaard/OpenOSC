@@ -94,6 +94,11 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
             if (!power["wireless_update"].is<bool>()) return false;
             candidate.wirelessUpdate(power["wireless_update"].as<bool>());
         }
+        if (power.containsKey("wireless_awake_minutes")) { // Absent in older files, or unknown: the default.
+            if (!power["wireless_awake_minutes"].is<unsigned>()) return false;
+            const unsigned minutes = power["wireless_awake_minutes"].as<unsigned>();
+            if (minutes <= 255 && companion::awakeValid(uint8_t(minutes))) candidate.wirelessAwake = uint8_t(minutes);
+        }
     }
     if (indicators.containsKey("color_theme")) { // Absent in older files: the theme's own colours.
         if (!indicators["color_theme"].is<const char *>()) return false;
@@ -329,6 +334,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     document["power"]["battery_gain_permille"] = int(values.batteryGainPermille);
     document["power"]["battery_offset_mv"] = int(values.batteryOffsetMv);
     if (values.wirelessUpdate()) document["power"]["wireless_update"] = true;
+    if (values.wirelessAwake != companion::DefaultAwakeMinutes) document["power"]["wireless_awake_minutes"] = values.wirelessAwake;
     if (values.idle.wake != IdleSettings::Wake::Off) document["power"]["wake"] = IdleSettings::WakeKeys[unsigned(values.idle.wake)];
     document["usb"]["controller"] = usbControllers[values.usbController];
     // companion: Wireless Module retention. Written only when it differs from the defaults (power off,

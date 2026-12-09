@@ -1,4 +1,5 @@
 #include "openosc/companion/protocol.hpp"
+#include "openosc/companion/awake.hpp"
 #include "openosc/companion/device_info.hpp"
 #include "openosc/companion/known_networks.hpp"
 #include "openosc/companion/startup.hpp"
@@ -280,7 +281,22 @@ void test_fork_commands_keep_clear_of_upstreams_numbers() {
     // start at 0xE0. These numbers are in installed modules.
     TEST_ASSERT_EQUAL_HEX8(0xE0, uint8_t(openosc::companion::Command::DeviceInfo));
     TEST_ASSERT_EQUAL_HEX8(0xE1, uint8_t(openosc::companion::Command::Forget));
+    TEST_ASSERT_EQUAL_HEX8(0xE2, uint8_t(openosc::companion::Command::Pairing));
+    TEST_ASSERT_EQUAL_HEX8(0xE3, uint8_t(openosc::companion::Command::Awake));
+    TEST_ASSERT_EQUAL_HEX8(0xE4, uint8_t(openosc::companion::Command::Known));
+    TEST_ASSERT_EQUAL_HEX8(0xE5, uint8_t(openosc::companion::Command::JoinKnown));
     TEST_ASSERT_TRUE(uint8_t(openosc::companion::Command::Stream) < 0xE0);
+}
+void test_awake_time_after_joining() {
+    using namespace openosc::companion;
+    TEST_ASSERT_TRUE(awakeValid(DefaultAwakeMinutes));
+    TEST_ASSERT_FALSE(awakeValid(2));
+    TEST_ASSERT_FALSE(awakeAfter(0, 0));                 // Off: power save at once.
+    TEST_ASSERT_TRUE(awakeAfter(1, 59999));
+    TEST_ASSERT_FALSE(awakeAfter(1, 60000));
+    TEST_ASSERT_TRUE(awakeAfter(60, 3599999));
+    TEST_ASSERT_TRUE(awakeAfter(AwakeAlways, 0xFFFFFFFFu));
+    for (unsigned i = 0; i < AwakeCount; ++i) TEST_ASSERT_EQUAL_UINT(i, awakeIndex(AwakeMinutes[i]));
 }
 
 int main() {
@@ -309,5 +325,6 @@ int main() {
     RUN_TEST(test_device_info_round_trip);
     RUN_TEST(test_device_info_refuses_bad_frames);
     RUN_TEST(test_fork_commands_keep_clear_of_upstreams_numbers);
+    RUN_TEST(test_awake_time_after_joining);
     return UNITY_END();
 }

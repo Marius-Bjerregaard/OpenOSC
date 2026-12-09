@@ -6,6 +6,12 @@
         "english": "English"
     },
     "strings": {
+        "fork_known_networks": "Known networks",
+        "fork_wifi_awake": "Wi-Fi awake",
+        "fork_always": "Always",
+        "fork_saved": "Saved",
+        "fork_in_use": "In use",
+        "fork_no_saved_networks": "No saved networks",
         "fork_bluetooth_pairing": "Bluetooth pairing: enter this PIN on the phone",
         "fork_forget_network": "Forget network",
         "fork_colour_theme": "Color theme",

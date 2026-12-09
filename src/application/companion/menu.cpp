@@ -40,22 +40,30 @@ void signalValue(int8_t dbm, char *out, size_t size) {
 
 class CompanionRows final : public ui::PropertyList {
 public:
-    // Phone is the fork's QR page: not a list of rows.
-    enum class Page { Main, Scan, Password, Phone };
-    // Phone, Forget and Update are the fork's.
-    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Forget, Tcp, Ble, BleSignal, Update, Idle, Sync, Zone, Utc, Local,
+    // Phone is the fork's QR page, not a list of rows; Known the fork's list of saved networks.
+    enum class Page { Main, Scan, Password, Phone, Known };
+    // Phone, Known, Forget, Update and Awake are the fork's.
+    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Known, Forget, Tcp, Ble, BleSignal, Update, Idle, Awake,
+               Sync, Zone, Utc, Local,
                Network, Address, ApPassword, Pin, Development, MainCount };
 
     const char *title() const override {
+        if (page == Page::Known) return tr(TextId::ForkKnownNetworks);
         return page == Page::Main ? tr(TextId::MsgWirelessModule) : page == Page::Scan ? tr(TextId::MsgWiFiNetworks) : tr(TextId::MsgWiFiPassword);
     }
     const char *notice() const override {
         if (page == Page::Scan) return link().scanning() ? tr(TextId::MsgScanning) : tr(TextId::MsgSelectANetwork);
+        if (page == Page::Known) {
+            if (!link().knownSupported()) return tr(TextId::CompanionUpdateEsp);
+            if (!link().knownCount() && !link().loadingKnown()) return tr(TextId::ForkNoSavedNetworks);
+            return link().knownCount() ? tr(TextId::MsgSelectANetwork) : nullptr;
+        }
         if (link().notice()) return link().notice();
         return link().state() == Link::State::On ? nullptr : tr(TextId::MsgDisconnectSwdDebuggerBeforeEnabling);
     }
     unsigned count() const override {
         if (page == Page::Main) return unsigned(MainCount) - (showDevelopment_ ? 0U : 2U);
+        if (page == Page::Known) return link().knownCount();
         return page == Page::Scan ? 1 + link().networkCount() : 0U; // The password: the keyboard (ApplicationView::keyboard).
     }
     Row mainRow(unsigned index) const {
@@ -64,14 +72,28 @@ public:
     unsigned mainIndex(Row row) const {
         return unsigned(row) - unsigned(!showDevelopment_ && row > WirelessSwd);
     }
+    // The scan page's network on `row` (1 on): the saved ones first, then the others, each in scan order.
+    const Link::Network *scanNetwork(unsigned row, unsigned *index = nullptr) const {
+        if (!row) return nullptr;
+        unsigned seen = 0;
+        for (const bool saved : {true, false})
+            for (unsigned i = 0; i < link().networkCount(); ++i) {
+                const auto *n = link().network(i);
+                if (!n || link().isKnown(n->ssid) != saved || seen++ != row - 1) continue;
+                if (index) *index = i;
+                return n;
+            }
+        return nullptr;
+    }
     PropertyKind kind(unsigned row) const override {
-        if (page == Page::Scan) return PropertyKind::Action;
+        if (page == Page::Scan || page == Page::Known) return PropertyKind::Action;
         const auto item = mainRow(row);
         if (item == Power) return PropertyKind::Action;
-        if (link().state() != Link::State::On && item != Utc && item != Zone && item != Local) return PropertyKind::Info;
+        if (link().state() != Link::State::On && item != Utc && item != Zone && item != Local && item != Awake) return PropertyKind::Info;
         if (item == Phone) return PropertyKind::Action;
         switch (item) {
-        case Wifi: case Idle: case Zone: return PropertyKind::Choice;
+        case Wifi: case Idle: case Zone: case Awake: return PropertyKind::Choice;
+        case Known: return link().knownSupported() ? PropertyKind::Action : PropertyKind::Info;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
         case Tcp: case Ble: case Update: return PropertyKind::Toggle;
@@ -82,8 +104,9 @@ public:
     TextId nameId(unsigned row) const override {
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::ForkConnectPhone, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
-            T::CompanionWifiSignal, T::CompanionFindNetworks, T::ForkForgetNetwork, T::CompanionWifiScpi, T::CompanionBluetooth,
-            T::CompanionBleSignal, T::ForkWirelessUpdate, T::CompanionSleepIdle, T::CompanionSyncTime, T::CompanionTimeZone,
+            T::CompanionWifiSignal, T::CompanionFindNetworks, T::ForkKnownNetworks, T::ForkForgetNetwork, T::CompanionWifiScpi,
+            T::CompanionBluetooth, T::CompanionBleSignal, T::ForkWirelessUpdate, T::CompanionSleepIdle, T::ForkWifiAwake,
+            T::CompanionSyncTime, T::CompanionTimeZone,
             T::CompanionUtc, T::CompanionLocalTime, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
         if (page == Page::Main) {
             if (row >= count()) return T::Count;
@@ -93,16 +116,29 @@ public:
         return page == Page::Scan && !row ? T::MsgScanAgain : T::Count; // A network's own name: name().
     }
     void name(unsigned row, char *out, size_t size) const override {
-        const auto *n = page == Page::Scan && row ? link().network(row - 1) : nullptr;
+        if (page == Page::Known) {
+            if (const auto *k = link().knownNetwork(row)) utf8::copy(out, size, k->ssid);
+            else if (size) out[0] = '\0';
+            return;
+        }
+        const auto *n = page == Page::Scan ? scanNetwork(row) : nullptr;
         if (n) utf8::copy(out, size, n->ssid);
         else PropertyList::name(row, out, size);
     }
     void value(unsigned row, char *out, size_t size) const override {
         if (size) out[0] = '\0';
         if (page == Page::Scan) {
-            if (const auto *n = row ? link().network(row - 1) : nullptr)
-                i18n::format<TextId::CompanionNetworkSignal>(out, size, tr(n->secure ? TextId::CompanionSecured : TextId::CompanionOpen),
-                                                             i18n::Integer(n->signal));
+            if (const auto *n = scanNetwork(row))
+                i18n::format<TextId::CompanionNetworkSignal>(out, size,
+                    tr(link().isKnown(n->ssid) ? TextId::ForkSaved : n->secure ? TextId::CompanionSecured : TextId::CompanionOpen),
+                    i18n::Integer(n->signal));
+            return;
+        }
+        if (page == Page::Known) {
+            const auto *k = link().knownNetwork(row);
+            const auto &status = link().status();
+            const bool inUse = k && k->inUse && status.mode == Mode::Station && status.ip && !std::strcmp(status.ssid, k->ssid);
+            if (k) i18n::copy(out, size, inUse ? TextId::ForkInUse : TextId::ForkSaved);
             return;
         }
         const auto &status = link().status();
@@ -149,6 +185,7 @@ public:
         if (page != Page::Main) return 0;
         const auto item = mainRow(row);
         if (item == Zone) return companion::TimeZone::Count; // A setting of the instrument: also with the module off.
+        if (item == Awake) return companion::AwakeCount; // The instrument's setting, sent after each wake.
         if (link().state() != Link::State::On) return 0;
         if (item == TxPower) return link().status().wifiPower ? companion::WifiPowerCount : 0;
         if (item == Development) return link().status().developmentAvailable ? 2 : 0;
@@ -163,13 +200,19 @@ public:
         if (item == Ble) return bool(status.flags & Flag::Ble);
         if (item == Tcp) return bool(status.flags & Flag::Tcp);
         if (item == Update) return wirelessUpdate;
+        if (item == Awake) return companion::awakeIndex(awake);
         if (item == Development) return status.developmentEnabled;
         if (item == Idle) for (unsigned i = 0; i < options(row); ++i) if (companion::IdleMinutes[i] == status.idle) return i;
         return 0;
     }
     void optionName(unsigned row, unsigned index, char *out, size_t size) const override {
         const auto item = mainRow(row);
-        if (item == Zone) {
+        if (item == Awake) {
+            const uint8_t minutes = index < companion::AwakeCount ? companion::AwakeMinutes[index] : 0;
+            if (!minutes) i18n::copy(out, size, TextId::Off);
+            else if (minutes == companion::AwakeAlways) i18n::copy(out, size, TextId::ForkAlways);
+            else std::snprintf(out, size, "%u min", unsigned(minutes));
+        } else if (item == Zone) {
             if (index < companion::TimeZone::Count) companion::TimeZone::format(companion::TimeZone::Offsets[index], out, size);
             else if (size) out[0] = '\0';
         } else if (item == Wifi) {
@@ -191,6 +234,7 @@ public:
         case TxPower: return link().set(Command::WifiPower, companion::WifiPowerLevels[index].quarters);
         case Tcp: return link().set(Command::Tcp, index);
         case Ble: return link().set(Command::Bluetooth, index);
+        case Awake: awake = companion::AwakeMinutes[index]; return true; // Saved by companionKeys().
         case Update: wirelessUpdate = index; return true; // The instrument's own setting: companionKeys saves it.
         case Development: return showDevelopment_ && link().set(Command::DevelopmentMode, index);
         default: return false;
@@ -198,6 +242,7 @@ public:
     }
     void clearPassword() { keyboard.begin(companion::PasswordBytes); }
     bool wirelessUpdate = false; // Wi-Fi and Bluetooth sessions may install firmware (Preferences::wirelessUpdate).
+    uint8_t awake = companion::DefaultAwakeMinutes; // Preferences::wirelessAwake.
     static Link &link() { return companion::link(); }
     uint32_t now = 0;
     Page page = Page::Main;
@@ -240,6 +285,7 @@ void ApplicationController::openCompanion() {
     menu.page = CompanionRows::Page::Main;
     menu.clearPassword();
     menu.wirelessUpdate = prefs_.wirelessUpdate();
+    menu.awake = prefs_.wirelessAwake;
     menu.now = Board::milliseconds();
     menu.rendered = companion::link().revision();
     state_.settingsOpen = false;
@@ -285,9 +331,15 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
         return;
     }
     menu.wirelessUpdate = prefs_.wirelessUpdate();
+    menu.awake = prefs_.wirelessAwake;
     const auto result = navigator_.keys(keys, menu);
     if (menu.wirelessUpdate != prefs_.wirelessUpdate()) {
         prefs_.wirelessUpdate(menu.wirelessUpdate);
+        changed(now);
+    }
+    if (menu.awake != prefs_.wirelessAwake) {
+        prefs_.wirelessAwake = menu.awake;
+        link.awake(menu.awake);
         changed(now);
     }
     if (result == Outcome::Changed && prefs_.utcOffsetQuarters != link.zone()) { // Time zone: kept with the settings.
@@ -305,8 +357,9 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             showSettings();
             return;
         }
+        const auto back = menu.page == Page::Known ? Menu::Known : Menu::Networks;
         menu.page = Page::Main;
-        navigator_.reset(menu.mainIndex(Menu::Networks));
+        navigator_.reset(menu.mainIndex(back));
     } else if (result == Outcome::Activate) {
         const unsigned row = navigator_.row();
         bool accepted = true;
@@ -327,7 +380,12 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             }
             if (item == Menu::Phone) menu.page = Page::Phone;
             if (item == Menu::WirelessSwd) accepted = link.request(Command::PrepareSwd);
+            if (item == Menu::Known) {
+                accepted = link.loadKnown();
+                if (accepted) { menu.page = Page::Known; navigator_.reset(); }
+            }
             if (item == Menu::Networks) {
+                link.loadKnown(); // The saved ones go first in the list (fork); none: as upstream.
                 accepted = link.request(Command::Scan);
                 if (accepted) { menu.page = Page::Scan; navigator_.reset(); }
             }
@@ -335,9 +393,15 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             if (item == Menu::Sync) accepted = link.request(Command::Clock);
         } else if (menu.page == Page::Scan) {
             if (!row) accepted = link.request(Command::Scan);
-            else if (const auto *network = link.network(row - 1)) {
-                menu.chosenNetwork = row - 1;
-                if (network->secure) {
+            else if (const auto *network = menu.scanNetwork(row, &menu.chosenNetwork)) {
+                if (link.isKnown(network->ssid)) { // Saved (fork): its saved password.
+                    accepted = link.joinKnown(network->ssid);
+                    if (accepted) {
+                        companionRestoreMode_ = 0xFF;
+                        menu.page = Page::Main;
+                        navigator_.reset(menu.mainIndex(Menu::Networks));
+                    }
+                } else if (network->secure) {
                     menu.clearPassword(); menu.page = Page::Password; navigator_.reset();
                 } else {
                     accepted = link.join(menu.chosenNetwork, "");
@@ -347,6 +411,14 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                         navigator_.reset(menu.mainIndex(Menu::Networks));
                     }
                 }
+            }
+        } else if (menu.page == Page::Known) { // A saved network (fork): joined with its saved password.
+            const auto *known = link.knownNetwork(row);
+            accepted = known && link.joinKnown(known->ssid);
+            if (accepted) {
+                companionRestoreMode_ = 0xFF;
+                menu.page = Page::Main;
+                navigator_.reset(menu.mainIndex(Menu::Known));
             }
         }
         if (!accepted) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
@@ -430,6 +502,7 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         !upload_.open()); // An SCPI firmware upload owns its .TMP and the name it replaces in /openosc/UPDATE.
     if (shutdown_ != Shutdown::None || recoveryPending_) link.stop(true);
     now = Board::milliseconds(); // Storage work can precede the first wire poll of a reserved window.
+    link.awake(prefs_.wirelessAwake); // Sent after each wake and when it changes (fork).
     if (link.engaged()) { // For the module's Bluetooth Device Information and Battery services (fork).
         companion::DeviceInfo info;
         const auto battery = battery_.state();
@@ -476,6 +549,7 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         if (navigator_.row() >= menu.count()) navigator_.reset();
         menu.rendered = link.revision();
         menu.wirelessUpdate = prefs_.wirelessUpdate();
+        menu.awake = prefs_.wirelessAwake;
         show(view_, menu, navigator_);
     }
 }

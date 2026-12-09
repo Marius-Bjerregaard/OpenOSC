@@ -6,6 +6,12 @@
         "english": "Ukrainian"
     },
     "strings": {
+        "fork_known_networks": "Відомі мережі",
+        "fork_wifi_awake": "Wi-Fi без сну",
+        "fork_always": "Завжди",
+        "fork_saved": "Збережена",
+        "fork_in_use": "Використовується",
+        "fork_no_saved_networks": "Немає збережених мереж",
         "fork_bluetooth_pairing": "Сполучення Bluetooth: введіть цей PIN на телефоні",
         "fork_forget_network": "Забути мережу",
         "fork_colour_theme": "Колірна тема",

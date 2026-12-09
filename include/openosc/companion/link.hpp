@@ -1,7 +1,9 @@
 #pragma once
 #include "openosc/companion/buzzer.hpp"
 #include "openosc/companion/capture_window.hpp"
+#include "openosc/companion/awake.hpp"
 #include "openosc/companion/device_info.hpp"
+#include "openosc/companion/known_networks.hpp"
 #include "openosc/companion/link_recovery.hpp"
 #include "openosc/companion/protocol.hpp"
 #include "openosc/companion/retry.hpp"
@@ -57,6 +59,24 @@ public:
     bool waitingForCapture() const { return waitingForCapture_; }
     // A Bluetooth central waits for the PIN (fork, Command::Pairing): the instrument shows it meanwhile.
     bool pairing() const { return pairing_ && state_ == State::On && (status_.flags & Flag::Ble); }
+    // How long the module's Wi-Fi stays fully awake after it joins (fork, Command::Awake): sent after each
+    // wake and when it changes.
+    void awake(uint8_t minutes) {
+        if (minutes == awake_ || !awakeValid(minutes)) return;
+        awake_ = minutes;
+        awakeDue_ = true;
+    }
+    // The networks the module has saved, most recent first (fork, Command::Known): loadKnown() asks for
+    // them again; the list on hand stays until the new one is complete. False: no link, or a module
+    // without the command (knownSupported()).
+    struct KnownNetwork { char ssid[SsidBytes + 1]; bool inUse; };
+    bool loadKnown();
+    bool loadingKnown() const { return loadingKnown_; }
+    bool knownSupported() const { return !knownRefused_; }
+    unsigned knownCount() const { return knownCount_; }
+    const KnownNetwork *knownNetwork(unsigned index) const { return index < knownCount_ ? knownList_ + index : nullptr; }
+    bool isKnown(const char *ssid) const;
+    bool joinKnown(const char *ssid);
     // The instrument's model, firmware and battery, for the module's Bluetooth services: sent after
     // each wake and when they change (at most every InfoSpacingMs).
     void deviceInfo(const DeviceInfo &info) {
@@ -155,6 +175,13 @@ private:
     static constexpr uint32_t PairingSpacingMs = 1000;
     uint32_t pairingAt_ = 0;
     bool pairing_ = false, pairingRefused_ = false; // Refused: a module without Command::Pairing.
+    static constexpr uint8_t AwakeUnset = 0xFE;
+    uint8_t awake_ = AwakeUnset;
+    bool awakeDue_ = false, awakeRefused_ = false;
+    KnownNetwork knownList_[KnownNetworks::Capacity]{}, knownNext_[KnownNetworks::Capacity]{};
+    unsigned knownCount_ = 0, knownLoaded_ = 0;
+    bool loadingKnown_ = false, knownRefused_ = false;
+    bool awakeDue(uint32_t now) const { return awakeDue_ && !awakeRefused_ && awake_ != AwakeUnset && state_ == State::On; }
     bool autoClockPending_ = false;
     bool buzzerAwaitingStatus_ = false;
 };

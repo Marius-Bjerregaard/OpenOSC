@@ -6,6 +6,12 @@
         "english": "French"
     },
     "strings": {
+        "fork_known_networks": "Réseaux connus",
+        "fork_wifi_awake": "Wi-Fi éveillé",
+        "fork_always": "Toujours",
+        "fork_saved": "Enregistré",
+        "fork_in_use": "Utilisé",
+        "fork_no_saved_networks": "Aucun réseau enregistré",
         "fork_bluetooth_pairing": "Appairage Bluetooth : saisissez ce code PIN sur le téléphone",
         "fork_forget_network": "Oublier le réseau",
         "fork_colour_theme": "Thème de couleurs",

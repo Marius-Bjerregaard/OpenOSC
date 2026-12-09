@@ -1,6 +1,7 @@
 #pragma once
 #include "openosc/settings/run_mode.hpp"
 #include "openosc/companion/time_zone.hpp"
+#include "openosc/companion/awake.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/acquisition/ranges.hpp"
 #include "openosc/acquisition/sample_plan.hpp"
@@ -109,12 +110,14 @@ struct Preferences {
     // Wi-Fi and Bluetooth SCPI sessions may upload and install firmware, as USB sessions may.
     bool wirelessUpdate() const { return forkSettings & 32u; }
     void wirelessUpdate(bool on) { forkSettings = uint8_t((forkSettings & ~32u) | (on ? 32u : 0u)); }
+    // Settings > Wireless Module > Wi-Fi awake (companion::AwakeMinutes), in the fork byte's padding.
+    uint8_t wirelessAwake = companion::DefaultAwakeMinutes;
     bool valid() const {
         scope::SamplePlan sampling;
         return brightness >= 10 && brightness <= 100 && mode < InstrumentModeCount && timebaseNs >= 10 &&
                timebaseNs <= 20000000000ULL && scope::VoltageRanges::contains(millivolts[0]) &&
                scope::VoltageRanges::contains(millivolts[1]) && meterFunction < MeterFunctionCount &&
-               theme <= ThemeMode::Builtin && showFps <= 2 && Tooltips::valid(tooltipsHidden) && batteryDisplay < 3 && power::BatteryGauge::trimValid(batteryGainPermille, batteryOffsetMv) && panReverse < 2 && clockIndicator <= 1 && swapChannels <= 1 && companion::TimeZone::known(utcOffsetQuarters) && ColorThemes::valid(colorTheme()) && unsigned(menuContrast) < MenuContrastCount && language < i18n::LanguageCount && holdTime < 3 && usbController < UsbControllerCount && bode.valid() &&
+               theme <= ThemeMode::Builtin && showFps <= 2 && Tooltips::valid(tooltipsHidden) && batteryDisplay < 3 && power::BatteryGauge::trimValid(batteryGainPermille, batteryOffsetMv) && panReverse < 2 && clockIndicator <= 1 && swapChannels <= 1 && companion::TimeZone::known(utcOffsetQuarters) && ColorThemes::valid(colorTheme()) && companion::awakeValid(wirelessAwake) && unsigned(menuContrast) < MenuContrastCount && language < i18n::LanguageCount && holdTime < 3 && usbController < UsbControllerCount && bode.valid() &&
                generatorShape < generator::ShapeCount && generator::ArbitraryLimits::rate(generatorArbitraryRate) &&
                generatorMillihertz >= generator::Capabilities::MinimumMillihertz &&
                generatorMillihertz <= generator::Capabilities::maximumMillihertz(generator::Shape(generatorShape),generator::Level(generatorLevel)) &&
