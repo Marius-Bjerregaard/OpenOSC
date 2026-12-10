@@ -17,6 +17,7 @@ instrument, the SCPI reference, troubleshooting and pages for contributors.
 > **ZT706S:** I don't have one. Users run it, but many features are untested on that model.
 > **Clones of the ZT703S and ZT706S** should work too: install the files for the model they are based on.
 > If something does not work on a clone, please [open an issue](https://github.com/bve/OpenOSC/issues/new/choose).
+> [Blog posts](https://ko-fi.com/val23/posts)
 
 > [!WARNING]
 > **OpenOSC is in active development.** Use the stock firmware if you need its established operation.
